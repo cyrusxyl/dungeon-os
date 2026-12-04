@@ -7,6 +7,7 @@ Needs Google Chrome and a built web UI (`npm run build` in stage/web). It skips 
 from __future__ import annotations
 
 import asyncio
+import re
 import json
 import os
 import shutil
@@ -140,7 +141,7 @@ async def xp_scenario(page: Page, c: Path) -> None:
 
 
 async def death_scenario(page: Page, c: Path) -> None:
-    print("a downed character's turn is a clear death save")
+    print("a downed character's turn rolls its death save and passes")
     sheet = character.load(c, "aragorn")
     sheet["hp"]["current"] = 0
     sheet["death_saves"] = {"successes": 1, "failures": 1}
@@ -148,13 +149,13 @@ async def death_scenario(page: Page, c: Path) -> None:
     beat.append(c, [{"type": "dm_status", "status": "busy"}])
     await asyncio.sleep(0.4)
     beat.append(c, [{"type": "dm_status", "status": "idle"}])
-    await asyncio.sleep(1.5)
+    await asyncio.sleep(2.5)
     await page.shot("death-save")
     bar = await page.eval("document.querySelector('[aria-label=\"Turn order\"]')?.innerText || ''")
-    check("the turn bar says who is dying and labels the slot", "Aragorn is dying" in bar and "Death save" in bar, bar.replace("\n", " | "))
-    check("the slot is not dimmed on their turn", not await page.eval("document.querySelector('[aria-label=\"Turn order\"] li[aria-current=step]').className.includes('opacity-50')"))
+    check("the feed shows the death save and the turn has passed", "Death Saving Throw" in bar and "Legolas's turn" in bar, bar.replace("\n", " | "))
     pips = await page.eval("[...document.querySelectorAll('[aria-label^=\"Death saves\"]')].map(e => e.getAttribute('aria-label'))")
-    check("the slot and the party card show the pips", pips == ["Death saves: 1 successes, 1 failures"] * 2, str(pips))
+    marks = [int(n) for n in re.findall(r"\d+", pips[0])] if len(pips) == 1 else []  # the die is random: one more mark than the two it had
+    check("the party card shows one more death-save mark", sum(marks) == 3, str(pips))
 
 
 def main() -> int:

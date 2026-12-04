@@ -16,6 +16,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
+from dnd_cli import character  # noqa: E402
 from dnd_cli.combat import encounters, records, tracker  # noqa: E402
 from stage import arena, board, foes  # noqa: E402
 from tests.test_arena import fight_with_boss  # noqa: E402
@@ -242,6 +243,23 @@ def test_foes() -> None:
         state["active_encounter"]["monsters"]["goblin#1"]["hp"]["current"] = 0
         step = board.pump_step(c, state, a)
         check("pump: a creature that is down loses its turn", step["kind"] == "turn" and state["active_encounter"]["current_turn"] != "goblin#1")
+    with tempfile.TemporaryDirectory() as tmp:
+        c, state, a = setup(Path(tmp), at={"goblin#1": (8, 3)})
+        enc = state["active_encounter"]
+        enc["current_turn"] = "legolas"
+        sheet = character.load(c, "legolas")
+        sheet["hp"]["current"] = 0
+        character.save(c, "legolas", sheet)
+        step = board.pump_step(c, state, a, rng=Fixed(15))
+        saves = character.load(c, "legolas")["death_saves"]
+        check("pump: a downed party member rolls its death save and the turn passes",
+              step["kind"] == "turn" and any("death save: 15" in ln for ln in step["lines"]) and saves["successes"] == 1 and enc["current_turn"] != "legolas")
+        enc["current_turn"] = "legolas"
+        sheet = character.load(c, "legolas")
+        sheet["death_saves"] = {"successes": 3, "failures": 0}
+        character.save(c, "legolas", sheet)
+        step = board.pump_step(c, state, a, rng=Fixed(15))
+        check("pump: a stable party member skips with no roll", not any("death save" in ln for ln in step["lines"]) and enc["current_turn"] != "legolas")
     with tempfile.TemporaryDirectory() as tmp:
         c, state, a = setup(Path(tmp), at={"goblin#1": (3, 3)})
         a["control"] = {"goblin#1": "engine", "goblin#2": "engine", "boss": "dm"}
