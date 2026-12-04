@@ -687,20 +687,20 @@ def pump_step(campaign_dir: Path, state: dict, a: dict, rng=None, settings: dict
         return {"kind": "turn", "who": cid, "lines": pc_skip(campaign_dir, state, cid, rng, away=cid in absent), "pending": False}
     if not standing(rec):
         return {"kind": "turn", "who": cid, "lines": encounters.next_turn(campaign_dir, state), "pending": False}
-    asked = a.get("asked")
-    if a["control"].get(cid) == "dm":
-        if asked != [cid, enc.get("round", 1)]:
-            a["asked"] = [cid, enc.get("round", 1)]
-            return {"kind": "dm", "prompt": dm_prompt(campaign_dir, state, a, cid)}
-        # The DM answered and did not end the turn: the stage ends it.
+    turn_id = [cid, enc.get("round", 1)]
+    if a.get("asked") == turn_id:
+        # Its turn was played (or the DM was asked) and the table has seen it: now the stage ends it.
         a["asked"] = None
         return {"kind": "turn", "who": cid, "lines": encounters.next_turn(campaign_dir, state), "pending": False}
+    if a["control"].get(cid) == "dm":
+        a["asked"] = turn_id
+        return {"kind": "dm", "prompt": dm_prompt(campaign_dir, state, a, cid)}
     from stage import foes  # the planner reads this module
 
     played = foes.play_foe(campaign_dir, state, a, cid, rng)
-    if played["pending"]:
-        return {"kind": "turn", "who": cid, "lines": played["lines"], "pending": True}
-    return {"kind": "turn", "who": cid, "lines": played["lines"] + encounters.next_turn(campaign_dir, state), "pending": False}
+    if not played["pending"]:
+        a["asked"] = turn_id  # the turn stays on this creature for one more step, so the turn bar shows it while its roll plays
+    return {"kind": "turn", "who": cid, "lines": played["lines"], "pending": played["pending"]}
 
 
 def pc_skip(campaign_dir: Path, state: dict, cid: str, rng, away: bool) -> list[str]:

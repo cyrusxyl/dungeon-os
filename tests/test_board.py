@@ -218,8 +218,10 @@ def test_foes() -> None:
         check("a far goblin walks 30 ft toward the party", min(arena.cheb((x, y), (2, 3)), arena.cheb((x, y), (2, 5))) == 2 and board.resources(state, "goblin#2")["moved"] == 30 and not out["pending"])
         check("it cannot attack if it is still out of reach", not any("Scimitar" in ln for ln in out["lines"]) and not tracker.turn_used(state, "goblin#2")["action"])
         step = board.pump_step(c, state, a, rng=Fixed(15, 3))
-        check("pump: a creature the stage plays takes its turn and the tracker moves on",
-              step["kind"] == "turn" and step["who"] == "goblin#2" and enc["current_turn"] != "goblin#2")
+        check("pump: a creature the stage plays takes its turn, and the turn stays on it while the table sees it",
+              step["kind"] == "turn" and step["who"] == "goblin#2" and enc["current_turn"] == "goblin#2")
+        step = board.pump_step(c, state, a, rng=Fixed(15, 3))
+        check("pump: the next step ends that turn", step["kind"] == "turn" and step["who"] == "goblin#2" and enc["current_turn"] != "goblin#2")
         enc["current_turn"] = "boss"
         step = board.pump_step(c, state, a)
         check("pump: a creature the DM plays gets a prompt, once", step["kind"] == "dm" and "[combat]" in step["prompt"] and "encounter move boss" in step["prompt"]
