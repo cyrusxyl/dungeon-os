@@ -251,6 +251,7 @@ async def routes(c: Path, state: dict) -> None:
     check("only the player of the character improvises", status == 403)
     status, r = await api(app, "POST", "/api/arena/improvise", {"who": "aragorn", "text": "I throw a bottle in the goblin's face"})
     check("the DM hears the words and the suggested ruling", status == 200 and len(sent) == 1 and "improvises" in sent[0] and "Suggested ruling" in sent[0] and "1d4" in sent[0], str(sent))
+    check("the feed echoes what the player tried, and says the DM decides", stage.state["feed"][-1]["text"] == "Aragorn tries: I throw a bottle in the goblin's face (the DM decides)", str(stage.state["feed"][-1:]))
     sent.clear()
     state0 = tracker.load_state(c)
     state0["active_encounter"]["resources"]["aragorn"] = {}

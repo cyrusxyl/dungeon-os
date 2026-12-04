@@ -478,6 +478,11 @@ class Stage:
         self.pump_due = self.pump_due or event["type"] == "arena_updated"
         await self.broadcast()
 
+    async def feed(self, *texts: str) -> None:
+        """Lines for the feed that every screen shows now. A server event: it is not written to the log."""
+        self.fold([{"type": "feed", "text": t} for t in texts])
+        await self.broadcast()
+
     def away_note(self) -> str:
         names = [self.char_name(w) for w in sorted(self.seats.away) if w in self.seats.owners]
         return f" Away, skip their turns: {', '.join(names)}." if names else ""
@@ -1805,6 +1810,7 @@ def create_app(
             line = await run_in_threadpool(build)
         except (board.BoardError, RulesError) as e:
             return error(str(e), 400)
+        await stage.feed(f"{stage.char_name(who)} tries: {text} (the DM decides)")
         await stage.submit(line)
         return JSONResponse({"ok": True})
 
