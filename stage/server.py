@@ -546,7 +546,8 @@ def with_board(stage: Stage, fn, keep=None):
         arena_id, a = board.running(stage.campaign_dir, state)
         out = fn(state, a)
         if keep is None or keep(out):
-            board.refresh_intents(stage.campaign_dir, state, a)
+            if state.get("active_encounter"):
+                board.refresh_intents(stage.campaign_dir, state, a)
             arena.save(stage.campaign_dir, arena_id, a)
         return arena_id, out
     return with_rules(stage, go, keep=keep and (lambda result: keep(result[1])))
@@ -1447,7 +1448,10 @@ def create_app(
             return JSONResponse({"error": str(e), "confirm": True}, status_code=409)  # the browser asks the player, then sends it again with `confirm`
         except (RulesError, character.CharacterError) as e:
             return error(str(e), 400)
+        prompt = out.pop("prompt", None) if isinstance(out, dict) else None
         await stage._local_event({"type": "arena_updated", "arena": arena_id})
+        if prompt:
+            await stage.submit(prompt)
         return JSONResponse(out)
 
     async def api_combat_settings(request: Request):
@@ -1765,7 +1769,10 @@ def create_app(
 
     async def api_arena_act(request: Request):
         def go(stage, st, a, who, body):
-            return {"lines": hand.act(stage.campaign_dir, st, a, who, str(body.get("ability")), body.get("target"), body.get("aim"),
+            ability = str(body.get("ability"))
+            if ability == "retreat":
+                return board.retreat(stage.campaign_dir, st, a, who)
+            return {"lines": hand.act(stage.campaign_dir, st, a, who, ability, body.get("target"), body.get("aim"),
                                       amount=as_amount(body.get("amount")), confirm=bool(body.get("confirm")))}
         return await board_call(request, go)
 

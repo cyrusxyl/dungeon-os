@@ -16,7 +16,8 @@ from dnd_cli.api import api_get
 from stage import arena, board, items
 
 ICONS = {"attack": "sword", "spell_attack": "flame", "zone": "flame", "shove": "fist", "hide": "eye", "dash": "boot", "disengage": "boot",
-         "dodge": "shield", "help": "spark", "heal": "heart", "pickup": "hand", "feature": "spark", "improvise": "spark", "smite": "sword"}
+         "dodge": "shield", "help": "spark", "heal": "heart", "pickup": "hand", "feature": "spark", "improvise": "spark", "smite": "sword",
+         "retreat": "boot"}
 
 
 def odds(chance: float) -> str:
@@ -119,6 +120,9 @@ def listing(campaign_dir: Path, state: dict, a: dict, cid: str) -> list[dict]:
         add(ab, _spent(turn, ab["cost"]))
     for ab in items.pickups(state, a, cid):
         add(ab, ab.pop("why"))
+    need_ft = board.retreat_tiles(campaign_dir) * board.TILE_FT
+    add({"id": "retreat", "name": "Retreat", "cost": "free", "kind": "retreat", "text": f"Escape ({need_ft} ft from foes)", "stat": ""},
+        board.retreat_why(campaign_dir, state, a, cid))
     add({"id": "improvise", "name": "Improvise", "cost": "action", "kind": "improvise", "text": "Try something else: tell the DM what", "stat": ""},
         "The action is used." if turn["action"] else None)
     for ab in out:
@@ -179,6 +183,8 @@ def act(campaign_dir: Path, state: dict, a: dict, cid: str, ability_id: str, tar
         return board.shove(campaign_dir, state, a, cid, target, rng)
     if kind == "hide":
         return board.hide(campaign_dir, state, a, cid, rng)
+    if kind == "retreat":
+        return board.retreat(campaign_dir, state, a, cid)["lines"]
     done = actions.perform(campaign_dir, state, cid, ab["id"], target, None, rng=rng, amount=amount)
     if done.get("roll"):
         raise board.BoardError(f"{ab['name']} is not on the board yet.")

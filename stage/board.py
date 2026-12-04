@@ -11,6 +11,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
+from core import difficulty as diff
 from dnd_cli import abilities, character, dice, item as items
 from dnd_cli.combat import encounters, records, resolve, rolls, tracker, wounds
 from dnd_cli.errors import RulesError
@@ -863,3 +864,35 @@ def hide(campaign_dir: Path, state: dict, a: dict, cid: str, rng=None) -> list[s
         encounters.condition(state, cid, "add", "hidden")
     name = records.combatant(campaign_dir, state, cid)["name"]
     return [f"{name} slips out of sight." if "— success" in done else f"{name} tries to hide, and is noticed."]  # the DC and the roll stay on the stage
+
+
+def retreat_tiles(campaign_dir: Path) -> int:
+    """Minimum distance in tiles from every standing foe needed to retreat (Story: 4, Normal/Hard: 6)."""
+    return diff.rules(campaign_dir)["retreat_tiles"]
+
+
+def retreat_why(campaign_dir: Path, state: dict, a: dict, cid: str) -> str | None:
+    """Why `cid` cannot retreat from its current cell, or None when it is clear of all foes."""
+    foes = standing_foes(campaign_dir, state, a)
+    if not foes:
+        return "No foes left."
+    here = pos(a, cid)
+    nearest = min(arena.cheb(here, pos(a, f)) for f in foes)
+    need = retreat_tiles(campaign_dir)
+    if nearest < need:
+        return f"Move at least {need * TILE_FT} ft from all foes (nearest: {nearest * TILE_FT} ft)."
+    return None
+
+
+def retreat(campaign_dir: Path, state: dict, a: dict, cid: str) -> dict:
+    """Escape the fight once clear of every standing foe. Ends combat with no XP and returns lines + DM prompt."""
+    require_turn(state, cid)
+    why = retreat_why(campaign_dir, state, a, cid)
+    if why:
+        raise BoardError(why)
+    name = records.combatant(campaign_dir, state, cid)["name"]
+    note(a, f"{name} retreated from the fight")
+    lines = [f"{name} retreats from the fight."] + encounters.end(campaign_dir, state, award_xp=False)
+    prompt = (f"[combat] {name} ({cid}) retreats from the fight, clear of all foes. "
+              "Narrate the party's escape in one beat with a fair story cost and show the safe scene.")
+    return {"lines": lines, "prompt": prompt}
