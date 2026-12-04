@@ -654,10 +654,11 @@ def summary_prompt(campaign_dir: Path, state: dict, a: dict, rnd: int, lines: li
             + " Tell it in one short beat (two sentences at most) and wait: the stage runs the next round.")
 
 
-def pump_step(campaign_dir: Path, state: dict, a: dict, rng=None, settings: dict | None = None) -> dict | None:
+def pump_step(campaign_dir: Path, state: dict, a: dict, rng=None, settings: dict | None = None, absent: frozenset = frozenset()) -> dict | None:
     """One step of a fight on a board when it is not a player's turn. None when there is nothing to do now.
 
-    A downed party member has no turn to play: the stage rolls its death save (unless stable or dead) and ends the turn.
+    `absent` names the party members nobody plays (no seat, or the player is away). A downed party member also has no turn to play.
+    The stage ends their turn: a downed one rolls its death save first.
 
     - {"kind": "summary", "prompt"}: a round is over; the DM hears it once, if the setting is on.
     - {"kind": "over"}: no creature or no party member is standing (the DM ends the fight and tells it).
@@ -675,7 +676,7 @@ def pump_step(campaign_dir: Path, state: dict, a: dict, rng=None, settings: dict
         return None
     rec = records.combatant(campaign_dir, state, cid)
     pc = rec["kind"] == "pc"
-    if not is_foe(state, cid) and not (pc and not standing(rec)):
+    if not is_foe(state, cid) and not (pc and (cid in absent or not standing(rec))):
         return None  # a player or the DM plays this turn
     if not standing_foes(campaign_dir, state, a) or not standing_pcs(campaign_dir, state, a):
         if a.get("announced_end"):
@@ -683,7 +684,7 @@ def pump_step(campaign_dir: Path, state: dict, a: dict, rng=None, settings: dict
         a["announced_end"] = True
         return {"kind": "over", "won": bool(standing_pcs(campaign_dir, state, a))}
     if pc:
-        return {"kind": "turn", "who": cid, "lines": pc_skip(campaign_dir, state, cid, rng), "pending": False}
+        return {"kind": "turn", "who": cid, "lines": pc_skip(campaign_dir, state, cid, rng, away=cid in absent), "pending": False}
     if not standing(rec):
         return {"kind": "turn", "who": cid, "lines": encounters.next_turn(campaign_dir, state), "pending": False}
     asked = a.get("asked")
@@ -702,13 +703,15 @@ def pump_step(campaign_dir: Path, state: dict, a: dict, rng=None, settings: dict
     return {"kind": "turn", "who": cid, "lines": played["lines"] + encounters.next_turn(campaign_dir, state), "pending": False}
 
 
-def pc_skip(campaign_dir: Path, state: dict, cid: str, rng) -> list[str]:
-    """The turn of a downed party member: a death save (unless stable or dead), then the turn passes."""
+def pc_skip(campaign_dir: Path, state: dict, cid: str, rng, away: bool) -> list[str]:
+    """The turn of a party member who cannot act: a downed one rolls a death save (unless stable or dead); an absent one is skipped."""
     sheet, lines = character.load(campaign_dir, cid), []
     if sheet["hp"]["current"] == 0:
         saves = sheet.get("death_saves") or {}
         if saves.get("successes", 0) < 3 and saves.get("failures", 0) < 3:
             lines.append(resolve.death_save(campaign_dir, state, cid, rng))
+    elif away:
+        lines.append(f"{sheet.get('name', cid)} is away: turn skipped.")
     return lines + encounters.next_turn(campaign_dir, state)
 
 

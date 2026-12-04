@@ -261,6 +261,14 @@ def test_foes() -> None:
         step = board.pump_step(c, state, a, rng=Fixed(15))
         check("pump: a stable party member skips with no roll", not any("death save" in ln for ln in step["lines"]) and enc["current_turn"] != "legolas")
     with tempfile.TemporaryDirectory() as tmp:
+        c, state, a = setup(Path(tmp), at={"goblin#1": (8, 3)})
+        enc = state["active_encounter"]
+        enc["current_turn"] = "aragorn"
+        check("pump: a party member with a player is left alone", board.pump_step(c, state, a, absent=frozenset({"legolas"})) is None)
+        step = board.pump_step(c, state, a, absent=frozenset({"aragorn"}))
+        check("pump: a party member nobody plays is skipped, and the feed says why",
+              step["kind"] == "turn" and any("is away: turn skipped" in ln for ln in step["lines"]) and enc["current_turn"] != "aragorn")
+    with tempfile.TemporaryDirectory() as tmp:
         c, state, a = setup(Path(tmp), at={"goblin#1": (3, 3)})
         a["control"] = {"goblin#1": "engine", "goblin#2": "engine", "boss": "dm"}
         for foe in state["active_encounter"]["monsters"].values():
