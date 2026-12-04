@@ -230,6 +230,7 @@ interface Blow {
   miss: boolean
   t0: number
 }
+const NOTE_MS = 10000 // a refusal stays long enough to read
 const LUNGE_MS = 250
 const BLOW_MS = 1000
 
@@ -403,7 +404,7 @@ export function ArenaView({ state, arenaId, actingAs, mine, status, onEnd }: { s
   }, [aimedId, hover, actingAs])
   useEffect(() => {
     if (!note) return
-    const id = window.setTimeout(() => setNote(''), 4000)
+    const id = window.setTimeout(() => setNote(''), NOTE_MS)
     return () => window.clearTimeout(id)
   }, [note])
 

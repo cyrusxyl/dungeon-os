@@ -181,6 +181,14 @@ async def thrown_scenario(page: Page, c: Path, arena_id: str) -> None:
           and arena.cheb(tuple(int(n) for n in items[0][5:].split(",")), far) == 1, f"{items} {lines[:1]}")
 
 
+async def note_scenario(page: Page) -> None:
+    print("a refusal stays on the board long enough to read")
+    await base.click_card(page, "Longsword")  # the action is used by the throw: the card is off, and says why
+    await asyncio.sleep(6)
+    note = await page.eval("[...document.querySelectorAll('span')].map(e => e.textContent).find(t => t.includes('The action is used')) || ''")
+    check("the reason is still shown six seconds later (it was gone after four)", "The action is used" in note, note)
+
+
 async def seat_mode_scenario(page: Page) -> None:
     print("a seat chooses what the stage does when nobody plays it")
     pick = """(() => { const s = document.querySelector('select[aria-label="When nobody plays you"]'); if (!s) return null;
@@ -238,6 +246,7 @@ def main() -> int:
                 await asyncio.sleep(1.2)
                 await scenarios(page, c, arena_id)
                 await thrown_scenario(page, c, arena_id)
+                await note_scenario(page)
                 await xp_scenario(page, c)
                 await seat_mode_scenario(page)
                 await death_scenario(page, c)
