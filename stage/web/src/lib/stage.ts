@@ -171,6 +171,9 @@ export interface RollDetail {
   /** An attack: who swung at whom (ids), so the board can show the blow when the window closes. */
   attacker?: string
   defender?: string
+  /** Reaction attack: holds the defender at `at` (the cell it left reach from) until the roll window and blow finish. */
+  reaction?: boolean
+  at?: [number, number]
   damage?: { type: string; expr: string; faces: number[]; /** One entry per die type, so the tray can draw the right dice. Absent in old rolls. */ groups?: { die: string; faces: number[] }[]; total: number }[]
 }
 

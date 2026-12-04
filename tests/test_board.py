@@ -19,7 +19,7 @@ sys.path.insert(0, str(REPO))
 from dnd_cli.combat import encounters, records, tracker  # noqa: E402
 from stage import arena, board, foes  # noqa: E402
 from tests.test_arena import fight_with_boss  # noqa: E402
-from tests.test_rules import Fixed  # noqa: E402
+from tests.test_rules import Fixed, staged  # noqa: E402
 
 PASS = FAIL = 0
 ROOM = ["#" * 12] + ["#" + "." * 10 + "#"] * 6 + ["#" * 12]  # 12 x 8, floor inside
@@ -141,6 +141,29 @@ def test_reactions() -> None:
         board.walk(c, state, a, "goblin#1", [(4, 3), (5, 3)], rng=Fixed(15, 3))
         r = board.answer(c, state, a, True, rng=Fixed(15, 3))
         check("a walker that falls to a reaction attack stops", a["units"]["goblin#1"] == {"x": 3, "y": 3} and r["steps"] == [])
+        # a multi-step walk where the mover stays in reach on step 1, then leaves reach on step 2:
+        # the reaction roll carries the cell it left reach from, and a downed mover stops there.
+        c, state, a = setup(Path(tmp) / "h", at={"aragorn": (3, 2), "goblin#1": (4, 3)})
+        ev = staged(c, lambda: board.walk(c, state, a, "aragorn", [(3, 3), (2, 3), (1, 3)], rng=Fixed(15, 3)))
+        roll_ev = next(e for e in ev if e["type"] == "roll")
+        check("reaction stage events: feed line precedes the roll, and detail marks the provocation cell",
+              ev[0]["type"] == "feed" and "reaction attack" in ev[0]["text"]
+              and roll_ev["detail"].get("reaction") is True and roll_ev["detail"].get("at") == [3, 3]
+              and a["units"]["aragorn"] == {"x": 1, "y": 3} and a["trails"]["aragorn"] == [[3, 2], [3, 3], [2, 3], [1, 3]])
+        c, state, a = setup(Path(tmp) / "i", at={"aragorn": (3, 2), "goblin#1": (4, 3)})
+        from dnd_cli import character
+        sh = character.load(c, "aragorn")
+        sh["hp"]["current"] = 1
+        character.save(c, "aragorn", sh)
+        r = board.walk(c, state, a, "aragorn", [(3, 3), (2, 3), (1, 3)], rng=Fixed(15, 3))
+        check("a hero downed by a foe's reaction attack stops at the provocation cell",
+              r["steps"] == [[3, 3]] and a["units"]["aragorn"] == {"x": 3, "y": 3} and not board.standing(records.combatant(c, state, "aragorn")))
+        c, state, a = setup(Path(tmp) / "j", at={"goblin#1": (3, 3)})
+        board.walk(c, state, a, "goblin#1", [(4, 3), (5, 3)], rng=Fixed(15, 3))
+        ev2 = staged(c, lambda: board.answer(c, state, a, True, rng=Fixed(15, 3)))
+        roll_ev2 = next(e for e in ev2 if e["type"] == "roll")
+        check("a player's reaction attack also marks reaction=True and the provocation cell",
+              roll_ev2["detail"].get("reaction") is True and roll_ev2["detail"].get("at") == [3, 3])
 
 
 def test_attacks() -> None:

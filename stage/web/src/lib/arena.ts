@@ -91,3 +91,54 @@ export interface Preview {
   /** The cell this preview was asked for (set by the browser). */
   at?: Cell
 }
+
+export interface ReactionHold {
+  defender: string
+  at?: Cell
+}
+
+const sameCell = (a: Cell, b: Cell) => a[0] === b[0] && a[1] === b[1]
+
+/**
+ * The board view while rolls and reaction blows play: HP and downed state wait for the roll window (`before`),
+ * and a mover taking a reaction attack waits at the cell it was leaving (`at`) until the roll window and blow finish.
+ */
+export function heldView(fresh: ArenaView, before: ArenaView | null | undefined, reacts: ReactionHold[]): ArenaView {
+  const holdHp = Boolean(before && before !== fresh)
+  if (!holdHp && !reacts.length) return fresh
+  const firstHold = new Map<string, ReactionHold>()
+  for (const r of reacts) if (!firstHold.has(r.defender)) firstHold.set(r.defender, r)
+  return {
+    ...fresh,
+    walk: reacts.length ? [] : fresh.walk,
+    units: fresh.units.map((u) => {
+      const b = holdHp ? before!.units.find((x) => x.id === u.id) : undefined
+      const h = firstHold.get(u.id)
+      let x = u.x
+      let y = u.y
+      if (h) {
+        if (h.at) {
+          const trail = fresh.trails?.[u.id]
+          if (sameCell([u.x, u.y], h.at) || trail?.some((c) => sameCell(c, h.at!))) {
+            ;[x, y] = h.at
+          }
+        } else if (b) {
+          x = b.x
+          y = b.y
+        }
+      }
+      return b ? { ...u, x, y, hp: b.hp, health: b.health, down: b.down } : h ? { ...u, x, y } : u
+    }),
+  }
+}
+
+/** The cells a walk animation crosses from `prev` to `next`, sliced out of the server's trail when present. */
+export function trailSegment(trail: Cell[] | undefined, prev: Cell, next: Cell, held = false): Cell[] {
+  if (!trail?.length) return [prev, next]
+  const from = trail.findLastIndex((c) => sameCell(c, prev))
+  if (from < 0) return [prev, next]
+  const to = !held && sameCell(trail[trail.length - 1], next)
+    ? trail.length - 1
+    : trail.findIndex((c, idx) => idx > from && sameCell(c, next))
+  return to > from && to - from <= 40 ? trail.slice(from, to + 1) : [prev, next]
+}

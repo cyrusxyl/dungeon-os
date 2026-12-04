@@ -69,6 +69,41 @@ async def routes(c: Path, state: dict) -> None:
     target = next(c for c in view["walk"] if abs(c[0] - me["x"]) <= 1 and abs(c[1] - me["y"]) <= 1 and tuple(c) != (me["x"], me["y"]))
     status, r = await api(app, "POST", "/api/arena/move", {"who": "aragorn", "to": target})
     check("a player moves their character on their turn", status == 200 and r["steps"] == [target] and r["pending"] is None)
+
+    # a move that triggers a foe reaction attack drains the roll and feed into the snapshot with arena_updated
+    st_r = tracker.load_state(c)
+    a_r = arena.load(c, arena_id)
+    ax_r, ay_r = board.pos(a_r, "aragorn")
+    adj_r = next(cell for cell in ((ax_r + 1, ay_r), (ax_r - 1, ay_r), (ax_r, ay_r + 1), (ax_r, ay_r - 1),
+                                   (ax_r + 1, ay_r + 1), (ax_r - 1, ay_r - 1), (ax_r + 1, ay_r - 1), (ax_r - 1, ay_r + 1))
+                 if cell not in arena.blocked_cells(a_r) and cell not in board.occupied(c, st_r, a_r))
+    saved_g1 = dict(a_r["units"]["goblin#1"])
+    a_r["units"]["goblin#1"] = {"x": adj_r[0], "y": adj_r[1]}
+    arena.save(c, arena_id, a_r)
+    dist_r, _ = board.reachable(c, st_r, a_r, "aragorn")
+    escape_r = min((cell for cell in dist_r if arena.cheb(cell, adj_r) > 1), key=lambda cell: dist_r[cell])
+    rolls_before = len(stage.state["rolls"])
+    status, r_react = await api(app, "POST", "/api/arena/move", {"who": "aragorn", "to": escape_r})
+    check("a move provoking a foe reaction folds the reaction roll before/with arena_updated",
+          status == 200 and any("reaction attack" in ln for ln in r_react["lines"])
+          and len(stage.state["rolls"]) > rolls_before
+          and stage.state["rolls"][-1]["detail"].get("reaction") is True
+          and arena.cheb(tuple(stage.state["rolls"][-1]["detail"].get("at", ())), adj_r) <= 1,
+          f"{status} {r_react} {stage.state['rolls'][-1:]}")
+    # restore aragorn/goblin#1/resources for the checks below
+    a_r = arena.load(c, arena_id)
+    a_r["units"]["aragorn"] = {"x": target[0], "y": target[1]}
+    a_r["units"]["goblin#1"] = saved_g1
+    a_r["trails"]["aragorn"] = [[me["x"], me["y"]], target]
+    arena.save(c, arena_id, a_r)
+    st_r = tracker.load_state(c)
+    st_r["active_encounter"]["resources"]["aragorn"] = {"moved": 7 if target[0] != me["x"] and target[1] != me["y"] else 5}
+    st_r["active_encounter"]["resources"]["goblin#1"] = {}
+    tracker.save_state(c, st_r)
+    ch_a = __import__("dnd_cli.character", fromlist=["character"])
+    sh_a = ch_a.load(c, "aragorn")
+    sh_a["hp"]["current"] = sh_a["hp"]["max"]
+    ch_a.save(c, "aragorn", sh_a)
     status, view2 = await api(app, "GET", f"/api/arena/{arena_id}")
     check("the view shows the new place and fewer feet", next(u for u in view2["units"] if u["id"] == "aragorn")["x"] == target[0] and view2["feet_left"] == 30 - (7 if target[0] != me["x"] and target[1] != me["y"] else 5))
     check("the view keeps the cells it crossed, for the browser to walk", view2["trails"]["aragorn"] == [[me["x"], me["y"]], target])

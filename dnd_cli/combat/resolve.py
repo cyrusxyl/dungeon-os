@@ -30,7 +30,8 @@ def _find_attack(rec: dict, name: str) -> dict:
 def attack(campaign_dir: Path, state: dict, attacker: str, weapon: str, target: str, adv: bool = False,
            dis: bool = False, damage_expr: str | None = None, damage_type: str = "", bonus: int = 0,
            secret: bool = False, rng=None, skip=(), cost: str | None = "action", catch_up: bool = True,
-           smite: int | None = None, melee: bool | None = None, cover: int = 0) -> list[str]:
+           smite: int | None = None, melee: bool | None = None, cover: int = 0,
+           at: tuple[int, int] | list[int] | None = None) -> list[str]:
     """One attack roll against AC; on a hit, roll and apply the damage. Crits double the dice.
 
     `smite` is a spell slot level a paladin spends on a hit for Divine Smite (a melee weapon attack only). Without it,
@@ -90,14 +91,19 @@ def attack(campaign_dir: Path, state: dict, attacker: str, weapon: str, target: 
     shown_ac = {"label": "Armor Class", "value": t_rec["ac"]} if t_rec["kind"] == "pc" else None
 
     def detail(dmg=None) -> dict:
-        return roll_detail("attack", act["name"], f"Attack Roll · {a_rec['name']} → {t_rec['name']}", [entry], shown_ac, dmg) | {"attacker": attacker, "defender": target}
+        extra: dict = {"attacker": attacker, "defender": target}
+        if cost == "reaction":
+            extra["reaction"] = True
+            if at is not None:
+                extra["at"] = list(at)
+        return roll_detail("attack", act["name"], f"Attack Roll · {a_rec['name']} → {t_rec['name']}", [entry], shown_ac, dmg) | extra
 
     head = (f"{attacker} {act['name']} → {target}: {kept}{dice.signed(act['bonus'] + bonus - cover)} = {to_hit}"
             f"{fx_note(r)} vs AC {t_rec['ac']}")
     if not hit:
         stage_roll(f"{a_rec['name']}: {act['name']}", to_hit, groups, secret, detail())
         secret_feed(secret, [t_rec], f"{a_rec['name']}'s {act['name']} misses {t_rec['name']}.")
-        return turn_lines + [head + (" \u2014 natural 1, miss" if fumble else " \u2014 miss")]
+        return turn_lines + [head + (" — natural 1, miss" if fumble else " — miss")]
     lines, total_text, shown_dmg = [], [], []
     if wfx["dmg"] and parts:
         parts = [[parts[0][0] + dice.signed(wfx["dmg"]), parts[0][1]]] + parts[1:]

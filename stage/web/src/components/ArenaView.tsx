@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/8bit/button'
 import { Hand } from '@/components/Hand'
 import { CombatStatus } from '@/components/Status'
 import { WalkPad } from '@/components/WalkPad'
-import type { Ability, ArenaUnit, ArenaView as View, Cell, Preview } from '@/lib/arena'
+import { heldView, trailSegment, type Ability, type ArenaUnit, type ArenaView as View, type Cell, type Preview } from '@/lib/arena'
 import { useHand, useSkin } from '@/lib/hand'
 import { onRollDone, useHeld, useRolling } from '@/lib/rolling'
 import { buildBase, byDepth, diamond, facing, frameAt, geometry, groundCentre, pick as pickCell, roomCentre, S, unitDepth, type Base, type Facing, type Geometry, type Style } from '@/lib/iso'
@@ -272,15 +272,30 @@ export function ArenaView({ state, arenaId, actingAs, mine, status, onEnd }: { s
   const box = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const fresh = useJson<View>(`/api/arena/${encodeURIComponent(arenaId)}`, state.versions?.[`arena:${arenaId}`] ?? 0)
-  // The roll window shows the dice first: HP and who is down stay as they were until it closes.
-  const before = useHeld(fresh, useRolling(state.rolls))
-  const view = useMemo(
+  // Rolls already present when the board mounts are history, not live reaction attacks.
+  const [mountSeq] = useState(() => state.rolls.at(-1)?.seq ?? 0)
+  const [doneSeq, setDoneSeq] = useState(mountSeq)
+  const [blowHolds, setBlowHolds] = useState<number[]>([])
+  const holdTimers = useRef<number[]>([])
+  const activeReacts = useMemo(
     () =>
-      fresh && before && before !== fresh
-        ? { ...fresh, units: fresh.units.map((u) => { const b = before.units.find((x) => x.id === u.id); return b ? { ...u, hp: b.hp, health: b.health, down: b.down } : u }) }
-        : fresh,
-    [fresh, before],
+      state.rolls
+        .filter(
+          (r) =>
+            r.seq > mountSeq &&
+            (r.seq > doneSeq || blowHolds.includes(r.seq)) &&
+            r.detail?.kind === 'attack' &&
+            r.detail.reaction &&
+            r.detail.defender,
+        )
+        .map((r) => ({ defender: r.detail!.defender!, at: r.detail!.at })),
+    [state.rolls, mountSeq, doneSeq, blowHolds],
   )
+  // The roll window shows the dice first: HP and who is down stay as they were until it closes.
+  // Reaction attacks also hold the mover at the cell it left reach from until the roll window and blow finish.
+  const before = useHeld(fresh, useRolling(state.rolls))
+  const view = useMemo(() => (fresh ? heldView(fresh, before, activeReacts) : fresh), [fresh, before, activeReacts])
+  const heldUnits = useMemo(() => new Set(activeReacts.map((r) => r.defender)), [activeReacts])
   const g = geometry(view?.w ?? 16, view?.h ?? 10)
   const fit = useFitScale(box, g.width, g.height)
   const scale = Math.max(fit, MIN_SCALE) // a small screen scrolls the board a little rather than shrinking it to nothing
@@ -299,7 +314,7 @@ export function ArenaView({ state, arenaId, actingAs, mine, status, onEnd }: { s
   const [focusId, setFocusId] = useState<string | null>(null)
   const [note, setNote] = useState('')
   const busy = useRef(false)
-  const canWalk = Boolean(view && actingAs && view.current === actingAs && !view.pending)
+  const canWalk = Boolean(view && actingAs && view.current === actingAs && !view.pending && activeReacts.length === 0)
   const version = state.versions?.[`arena:${arenaId}`] ?? 0
   const { hand, error: handError } = useHand(canWalk ? actingAs : null, version)
   const [skin, flipSkin] = useSkin()
@@ -313,19 +328,31 @@ export function ArenaView({ state, arenaId, actingAs, mine, status, onEnd }: { s
   const focus: Cell | null = focusUnit ? [focusUnit.x, focusUnit.y] : null
   const aimedId = aimed?.id ?? null
 
-  // An attack plays on the board when its roll window closes.
-  useEffect(
-    () =>
-      onRollDone((roll) => {
-        const d = roll.detail
-        if (d?.kind !== 'attack' || !d.attacker || !d.defender || !d.rolls[0]) return
-        const miss = d.rolls[0].outcome === 'miss' || d.rolls[0].outcome === 'fumble'
-        const dmg = (d.damage ?? []).reduce((n, x) => n + x.total, 0)
-        blows.current.push({ from: d.attacker, to: d.defender, text: miss ? 'Miss' : String(dmg), miss, t0: performance.now() })
-        setBlowTick((n) => n + 1)
-      }),
-    [],
-  )
+  // An attack plays on the board when its roll window closes. A reaction attack holds the mover until the blow finishes.
+  useEffect(() => {
+    const off = onRollDone((roll) => {
+      setDoneSeq((s) => Math.max(s, roll.seq))
+      const d = roll.detail
+      if (d?.kind !== 'attack' || !d.attacker || !d.defender || !d.rolls[0]) return
+      const miss = d.rolls[0].outcome === 'miss' || d.rolls[0].outcome === 'fumble'
+      const dmg = (d.damage ?? []).reduce((n, x) => n + x.total, 0)
+      blows.current.push({ from: d.attacker, to: d.defender, text: miss ? 'Miss' : String(dmg), miss, t0: performance.now() })
+      setBlowTick((n) => n + 1)
+      if (d.reaction && !reducedMotion()) {
+        setBlowHolds((h) => (h.includes(roll.seq) ? h : [...h, roll.seq]))
+        const id = window.setTimeout(() => {
+          holdTimers.current = holdTimers.current.filter((t) => t !== id)
+          setBlowHolds((h) => h.filter((s) => s !== roll.seq))
+        }, BLOW_MS)
+        holdTimers.current.push(id)
+      }
+    })
+    return () => {
+      off()
+      holdTimers.current.forEach((t) => window.clearTimeout(t))
+      holdTimers.current = []
+    }
+  }, [])
   // Units walk cell by cell: a new position starts a walk along the cells the server says it crossed (else straight there).
   useEffect(() => {
     if (!view) return
@@ -334,12 +361,10 @@ export function ArenaView({ state, arenaId, actingAs, mine, status, onEnd }: { s
       const prev = placed.current.get(u.id)
       placed.current.set(u.id, [u.x, u.y])
       if (!prev || (prev[0] === u.x && prev[1] === u.y) || reducedMotion()) continue
-      const trail = view.trails?.[u.id] ?? []
-      const from = trail.findLastIndex((c) => c[0] === prev[0] && c[1] === prev[1])
-      const path: Cell[] = from >= 0 && trail.length - from > 1 && trail.length - from <= 40 ? trail.slice(from) : [prev, [u.x, u.y]]
+      const path = trailSegment(view.trails?.[u.id], prev, [u.x, u.y], heldUnits.has(u.id))
       walks.current.set(u.id, { path, t0: now })
     }
-  }, [view])
+  }, [view, heldUnits])
   useEffect(() => {
     const ctx = canvas.current?.getContext('2d')
     if (!ctx || !view) return

@@ -398,8 +398,11 @@ def provokers(campaign_dir: Path, state: dict, a: dict, cid: str, to: tuple[int,
 
 
 def _react(campaign_dir: Path, state: dict, a: dict, who: str, against: str, rng) -> list[str]:
-    weapon = melee_attack(records.combatant(campaign_dir, state, who))
-    lines = resolve.attack(campaign_dir, state, who, weapon["name"], against, rng=rng, cost="reaction", catch_up=False)
+    who_rec = records.combatant(campaign_dir, state, who)
+    against_rec = records.combatant(campaign_dir, state, against)
+    weapon = melee_attack(who_rec)
+    rolls.stage_feed(f"{who_rec['name']} takes a reaction attack as {against_rec['name']} leaves its reach.")
+    lines = resolve.attack(campaign_dir, state, who, weapon["name"], against, rng=rng, cost="reaction", catch_up=False, at=pos(a, against))
     note(a, brief(campaign_dir, state, a, lines, who, weapon["name"], against, " as a reaction"))
     return [f"{who} takes a reaction attack as {against} leaves its reach."] + lines
 
@@ -419,6 +422,8 @@ def walk(campaign_dir: Path, state: dict, a: dict, cid: str, path: list, rng=Non
                 return {"steps": steps, "lines": lines, "pending": a["pending"]}
             lines += _react(campaign_dir, state, a, foe, cid, rng)
             if not standing(records.combatant(campaign_dir, state, cid)):
+                if not is_foe(state, cid):
+                    refresh_sight(campaign_dir, state, a)
                 return {"steps": steps, "lines": lines, "pending": None}
         resources(state, cid)["moved"] = resources(state, cid).get("moved", 0) + arena.step_cost(pos(a, cid), cell)
         a["units"][cid] = {"x": cell[0], "y": cell[1]}

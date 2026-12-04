@@ -469,9 +469,19 @@ class Stage:
             event = {"type": "dm_status", "status": "exited"}
             self.loop.call_soon_threadsafe(asyncio.ensure_future, self._local_event(event))
 
+    def drain_events(self) -> list[dict]:
+        """Read and fold any events written to the log (e.g. rolls from a board step) before a local broadcast."""
+        events = self.read_new_events()
+        if self.fold(events):
+            events += self.settle()
+            voice.warm([voice.item(e, self.campaign_dir) for e in events])
+        return events
+
     async def _local_event(self, event: dict) -> None:
         # Server-side status, not written to the log: a restart must not
         # replay "exited".
+        if event.get("type") == "arena_updated":
+            self.drain_events()
         self.fold([event])
         self.pump_due = self.pump_due or event["type"] == "arena_updated"
         await self.broadcast()
