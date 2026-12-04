@@ -31,12 +31,12 @@ def _find_attack(rec: dict, name: str) -> dict:
 def attack(campaign_dir: Path, state: dict, attacker: str, weapon: str, target: str, adv: bool = False,
            dis: bool = False, damage_expr: str | None = None, damage_type: str = "", bonus: int = 0,
            secret: bool = False, rng=None, skip=(), cost: str | None = "action", catch_up: bool = True,
-           smite: int | None = None, melee: bool | None = None, cover: int = 0) -> list[str]:
+           smite: int | None = None, melee: bool | None = None, cover: int = 0, thrown: bool = False) -> list[str]:
     """One attack roll against AC; on a hit, roll and apply the damage. Crits double the dice.
 
     `smite` is a spell slot level a paladin spends on a hit for Divine Smite (a melee weapon attack only). Without it,
     a melee hit that the paladin could smite leaves `pending_smite` in the encounter for the stage to offer.
-    `melee` says whether this is a melee attack; by default a weapon with a reach is.
+    `melee` says whether this is a melee attack; by default a weapon with a reach is. `thrown` adds "(thrown)" to the name in every line.
 
     The attack uses the attacker's `cost` (action, bonus or reaction; None for a free attack). A multiattack
     is several attacks for one action. A dodging target gives disadvantage; a hidden attacker gets
@@ -74,6 +74,7 @@ def attack(campaign_dir: Path, state: dict, attacker: str, weapon: str, target: 
     if has_condition(state, attacker, "hidden"):
         adv = True
         condition(state, attacker, "remove", "hidden")
+    label = act["name"] + (" (thrown)" if thrown else "")
     r = roll_d20(campaign_dir, attacker, "attack", adv, dis, rng, skip)
     kept = r["kept"]
     # Weapon gear (a +1 sword, Keen, of Flame) touches weapon attacks only, not Unarmed Strike, spells or throws.
@@ -95,13 +96,13 @@ def attack(campaign_dir: Path, state: dict, attacker: str, weapon: str, target: 
     shown_ac = {"label": "Armor Class", "value": t_rec["ac"]} if t_rec["kind"] == "pc" else None
 
     def detail(dmg=None) -> dict:
-        return roll_detail("attack", act["name"], f"Attack Roll · {a_rec['name']} → {t_rec['name']}", [entry], shown_ac, dmg) | {"attacker": attacker, "defender": target}
+        return roll_detail("attack", label, f"Attack Roll · {a_rec['name']} → {t_rec['name']}", [entry], shown_ac, dmg) | {"attacker": attacker, "defender": target}
 
-    head = (f"{attacker} {act['name']} → {target}: {kept}{dice.signed(act['bonus'] + bonus - cover)} = {to_hit}"
+    head = (f"{attacker} {label} → {target}: {kept}{dice.signed(act['bonus'] + bonus - cover)} = {to_hit}"
             f"{fx_note(r)} vs AC {t_rec['ac']}")
     if not hit:
-        stage_roll(f"{a_rec['name']}: {act['name']}", to_hit, groups, secret, detail())
-        secret_feed(secret, [t_rec], f"{a_rec['name']}'s {act['name']} misses {t_rec['name']}.")
+        stage_roll(f"{a_rec['name']}: {label}", to_hit, groups, secret, detail())
+        secret_feed(secret, [t_rec], f"{a_rec['name']}'s {label} misses {t_rec['name']}.")
         return turn_lines + [head + (" \u2014 natural 1, miss" if fumble else " \u2014 miss")]
     lines, total_text, shown_dmg = [], [], []
     if wfx["dmg"] and parts:
@@ -112,9 +113,9 @@ def attack(campaign_dir: Path, state: dict, attacker: str, weapon: str, target: 
         total_text.append(f"{amount} {dtype}".strip())
         shown_dmg.append(shown_damage(dtype, expr, dmg_groups, amount))
         lines.append(damage(campaign_dir, state, target, amount, dtype, crit=crit))
-    stage_roll(f"{a_rec['name']}: {act['name']} — {' + '.join(total_text)} damage", to_hit, groups, secret,
+    stage_roll(f"{a_rec['name']}: {label} — {' + '.join(total_text)} damage", to_hit, groups, secret,
                detail(shown_dmg))
-    secret_feed(secret, [t_rec], f"{a_rec['name']}'s {act['name']} hits {t_rec['name']}: " + "; ".join(lines))
+    secret_feed(secret, [t_rec], f"{a_rec['name']}'s {label} hits {t_rec['name']}: " + "; ".join(lines))
     out = turn_lines + [head + (" — CRITICAL HIT" if crit else " — hit") + f", {' + '.join(total_text)} damage"] + lines
     if smite is not None:
         if combatant(campaign_dir, state, target)["hp"]["current"] <= 0:
@@ -129,10 +130,11 @@ def attack(campaign_dir: Path, state: dict, attacker: str, weapon: str, target: 
 def save(campaign_dir: Path, state: dict, targets: list[str], abil: str | None, dc: int | None,
          damage_expr: str | None = None, damage_type: str = "", half: bool = False, source: str | None = None,
          adv: bool = False, dis: bool = False, secret: bool = False, rng=None, hide_dc: bool = False,
-         skip=(), cover: dict[str, int] | None = None) -> list[str]:
+         skip=(), cover: dict[str, int] | None = None, attacker: str | None = None) -> list[str]:
     """A saving throw for each target; optional damage rolled once (half on a success with --half).
 
-    `cover`: the bonus each target gets on a Dexterity save from cover against the area (the board works it out; 5e: +2 or +5)."""
+    `cover`: the bonus each target gets on a Dexterity save from cover against the area (the board works it out; 5e: +2 or +5).
+    `attacker`: who cast it, so the board can show what each target took when the roll window closes."""
     rng = rng or random
     if source:
         who, _, act_name = source.partition(":")
@@ -152,7 +154,7 @@ def save(campaign_dir: Path, state: dict, targets: list[str], abil: str | None, 
     amount = None
     if damage_expr:
         amount, dmg_groups = dice.roll(damage_expr, rng)
-    lines, groups, entries, successes, total = [], [], [], 0, 0
+    lines, groups, entries, successes, total, blows = [], [], [], 0, 0, {}
     for t, rec in zip(targets, recs):
         r = roll_d20(campaign_dir, t, "save", adv, dis, rng, skip, (abil,))
         bonus = save_bonus(rec, abil)
@@ -168,12 +170,15 @@ def save(campaign_dir: Path, state: dict, targets: list[str], abil: str | None, 
                      f"vs DC {dc} — {'success' if ok else 'fail'}")
         if amount is not None:
             taken = amount // 2 if ok and half else 0 if ok else amount
+            blows[t] = str(taken) if taken else "Saved"
             if taken:
                 lines.append(damage(campaign_dir, state, t, taken, damage_type))
     shown = f"{abil[:3].upper()} save" + (f", {amount} {damage_type} damage".rstrip() if amount is not None else "")
     shown_dmg = [shown_damage(damage_type, damage_expr, dmg_groups, amount)] if amount is not None else None
     detail = roll_detail("save", f"{abil.capitalize()} Saving Throw", "Half damage on a success" if half and amount else "",
                          entries, None if hide_dc else {"label": "Difficulty Class", "value": dc}, shown_dmg)
+    if attacker and blows:
+        detail |= {"attacker": attacker, "blows": blows}
     # One target: its save total. Several: how many succeeded.
     stage_roll(shown, total if len(targets) == 1 else successes, groups + (dmg_groups if amount is not None else []),
                secret, detail)

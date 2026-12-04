@@ -173,6 +173,19 @@ export function Card({ c, party, active, canAct, refresh, onSheet, seat, mineIds
                   {seat.away ? 'Back' : 'Away'}
                 </button>
               )}
+              {mine && (
+                <select
+                  aria-label="When nobody plays you"
+                  title="What the stage does on your turn when you are away: skip it, play you like a companion, or roll the simple play."
+                  value={seat.mode}
+                  onChange={(e) => act('/api/seat/mode', { who: c.id, mode: e.target.value }, refresh)}
+                  className="pixel-font border-2 border-[var(--border)] bg-transparent px-1 text-[8px] text-[var(--dim)]"
+                >
+                  <option value="skip">Skip turn</option>
+                  <option value="companion">Play like a companion</option>
+                  <option value="roll">Roll for me</option>
+                </select>
+              )}
             </p>
           )}
           <div className="mt-1 flex items-center gap-2">

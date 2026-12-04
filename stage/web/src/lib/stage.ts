@@ -103,6 +103,7 @@ export interface Seat {
   player: string
   sid: string
   away: boolean
+  mode: 'skip' | 'companion' | 'roll'
 }
 
 export interface StageState {
@@ -171,6 +172,8 @@ export interface RollDetail {
   /** An attack: who swung at whom (ids), so the board can show the blow when the window closes. */
   attacker?: string
   defender?: string
+  /** A shove or an area spell: what floats over each creature it touched when the window closes (Pushed, Prone, Holds; a number, Saved), by id. */
+  blows?: Record<string, string>
   damage?: { type: string; expr: string; faces: number[]; /** One entry per die type, so the tray can draw the right dice. Absent in old rolls. */ groups?: { die: string; faces: number[] }[]; total: number }[]
 }
 

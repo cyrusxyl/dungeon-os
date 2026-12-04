@@ -35,24 +35,31 @@ Branch `sal/wf3afe396-d`. Same rank rule. #37 to #42 are fixed on main; #41 is f
 | Rank | Issue | Size | Reason |
 |---|---|---|---|
 | 1 | #47 Downed character stalls the fight | S | Blocks every fight with a downed PC. Fixed: the stage rolls the death save and ends the turn. The optional "roll it myself" setting is not built (no new settings). |
-| 2 | #44 Party member with no player stalls the fight | S | Blocks the fight. Fixed: the stage skips an away or ownerless PC, with a feed line. Not built: the per-seat options (play as NPC, timeout). See Questions. |
+| 2 | #44 Party member with no player stalls the fight | S | Blocks the fight. Fixed: the stage skips an away or ownerless PC, with a feed line. The per-seat options (skip, companion, roll) are built in the third pass. |
 | 3 | #48 Turn bar skips enemy turns | S | Wrong information every round. Fixed: root cause was one pump step that played and ended the turn together. The turn now stays on the creature for one more step. |
 | 4 | #46 Opportunity attack plays after the walk | S | Wrong order on screen. Fixed: the board holds cells while a roll plays, so the walk starts after the attack. The rules order on the server was already right. |
-| 5 | #43 Action feedback gaps (Shove, Hide, spells, Improvise, Rage) | L | Eight separate requests. Skipped: design call, see Questions. |
-| 6 | #45 Thrown weapons: animation, label, dropped item | L | Needs a prop and pick-up model for items on the ground. Skipped: design call, see Questions. |
+| 5 | #43 Action feedback gaps (Shove, Hide, spells, Improvise, Rage) | L | Eight separate requests. All eight are built in the third pass. |
+| 6 | #45 Thrown weapons: animation, label, dropped item | L | Built in the third pass, on the existing board items. |
+
+## Third pass: the owner's answers
+
+Branch `sal/wf3afe396-e`. One commit for each item.
+
+- #44: each seat chooses `skip` (default), `companion` (the creature planner, `foes.play_foe`) or `roll` (`board.simple_turn`: the nearest foe, the weapon that reaches). The choice lives in `Seats.modes` (memory, like the seat itself: a server restart clears it). A select on the party card sets it.
+- #45: a weapon used from range that also has a reach is thrown. It shows "(thrown)" in the log and roll window, leaves the hand, and lies as a board item on the free tile nearest the target. Walking onto the tile offers "Pick up": no action and no free object interaction. The only new data: a weapon whose `properties` include `returning` comes back (no item). Weapons with the `thrown` property now have a 20 ft range (javelin 30). A creature that threw its last weapon gets an Unarmed Strike.
+- #43, in order of cost: refusal note 10 s; newest feed line wraps; Improvise echo; hide, cast, area-spell and End-turn lines in the feed; Rage-like features say what they do; condition chips on the board; Shove roll window with a floating word; area spells show each creature's damage or Saved.
 
 ## Questions for the owner
-
-- #44: when nobody plays a party member, which default do you want: skip the turn (built), or the stage plays it like a companion (attack, heal)? Per seat or one rule for the table? Should the player take control back at any time?
-- #43: which of the eight items first? Cheapest are: let the newest feed line wrap, send Hide, spell and End-turn lines to the feed, and show condition icons on the board. A Shove roll window needs a "contest" roll kind.
-- #45: should a thrown weapon stay on the ground as a prop that a character can pick up? Who picks it up, and does it cost movement or an action? Do returning weapons (a hammer) need a flag in the item data?
-
 
 - #42: should a won Shove let the player pick push or prone (UI choice)? Now: push if there is room, else prone.
 - #26: stamp `cells.json` with the log `seq` or with a byte offset? Which log line counts as a match?
 - #21: what verb should the DM use for a faction pair?
 
 ## Not checked
+
+- #44: `roll` mode never walks a creature through a reaction question in a test (`pending`). A server restart clears the seat modes.
+- #45: a thrown weapon lands on the nearest free tile, so it can lie out of the thrower's reach until someone walks there. A thrown weapon of a creature the DM plays by hand is not dropped (only `board.attack` drops).
+- #43: the Rage line says what the feature does. It does not add a condition or any bonus.
 
 - #44: the seat wiring in `board_step` (seats to `absent`) has no test. `pump_step` itself has.
 - #46: no browser check of the order (attack, then walk). The hold is tested on the data only (`check/arena.check.ts`). The old browser suites pass.

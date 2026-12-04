@@ -517,12 +517,47 @@ def attack(campaign_dir: Path, state: dict, a: dict, attacker: str, weapon: str,
     if ally and "Martial Advantage" in traits and not resources(state, attacker).get("martial") and len(entry["damage"]) == 1:
         resources(state, attacker)["martial"] = True  # once per turn
         damage_expr, damage_type = f"{entry['damage'][0][0]}+{abilities.traits()['Martial Advantage']['dice']}", entry["damage"][0][1]
+    thrown = check["mode"] == "ranged" and "reach_ft" in entry  # a weapon that also reaches, used from range, is thrown
     lines = resolve.attack(campaign_dir, state, attacker, entry["name"], target, rng=rng, cost=cost, adv=adv, secret=secret,
                           bonus=bonus, cover=arena.COVER_BONUS[check["cover"]], dis=dis or check["dis"], catch_up=catch_up,
-                          damage_expr=damage_expr, damage_type=damage_type, melee=check["mode"] == "melee", smite=smite)
-    note(a, brief(campaign_dir, state, a, lines, attacker, entry["name"], target))
+                          damage_expr=damage_expr, damage_type=damage_type, melee=check["mode"] == "melee", smite=smite, thrown=thrown)
+    note(a, brief(campaign_dir, state, a, lines, attacker, entry["name"] + (" (thrown)" if thrown else ""), target))
+    if thrown:
+        lines += drop_thrown(campaign_dir, state, a, attacker, entry, target)
     notes = [f"{target} has {check['cover']} cover: -{arena.COVER_BONUS[check['cover']]} to hit."] if check["cover"] != "none" else []
     return pulled + notes + (["An enemy is next to the archer: disadvantage."] if check["dis"] else []) + lines
+
+
+def drop_thrown(campaign_dir: Path, state: dict, a: dict, cid: str, entry: dict, target: str) -> list[str]:
+    """A thrown weapon leaves the thrower and lies on the free tile nearest the target (an item of the board, which a character picks up by walking
+    there), unless its properties say "returning". A creature that threw its last weapon is left with a bare-handed attack."""
+    name = entry["name"]
+    weapon = None
+    if is_foe(state, cid):
+        if "returning" in entry.get("properties", []):
+            return []
+        attacks = records.combatant(campaign_dir, state, cid)["attacks"]
+        attacks.remove(entry)
+        if not any(x["damage"] for x in attacks):
+            attacks.append({"name": "Unarmed Strike", "bonus": entry["bonus"], "reach_ft": 5, "damage": [["1", "bludgeoning"]], "plain": True})
+    else:
+        sheet = character.load(campaign_dir, cid)
+        weapon = next(w for w in sheet["weapons"] if w["name"] == name)
+        if "returning" in weapon.get("properties", []):
+            return []
+        if items.find(sheet, name):
+            items.remove(sheet, name, 1)
+        if not items.find(sheet, name):
+            sheet["weapons"].remove(weapon)  # the last one is gone from the hand: it is no attack until it is picked up
+        else:
+            weapon = None
+        character.save(campaign_dir, cid, sheet)
+    taken = set(occupied(campaign_dir, state, a)) | arena.blocked_cells(a)
+    x, y = min(((i, j) for i in range(a["w"]) for j in range(a["h"]) if (i, j) not in taken),
+               key=lambda c: (arena.cheb(c, pos(a, target)), arena.cheb(c, pos(a, cid))))  # the free tile nearest the target, the near side first
+    a["items"].append({"id": f"item#{1 + max((int(i["id"].split("#")[1]) for i in a["items"]), default=0)}", "name": name, "x": x, "y": y, "dropped": True,
+                       **({"weapon": weapon} if weapon else {})})
+    return [f"{name} lies on the ground at {x},{y}."]
 
 
 def approach(campaign_dir: Path, state: dict, a: dict, cid: str, target: str) -> tuple[int, int] | None:
@@ -576,7 +611,7 @@ def view(campaign_dir: Path, state: dict, arena_id: str, a: dict, settings: dict
         "hazard": "water" if a["spec"]["decor"] == "forest" else "lava",
         "tiles": arena.look_counts(a["look"]),
         "props": [{"id": p["id"], "kind": p["kind"], "x": p["x"], "y": p["y"]} for p in a["props"] if known(p["x"], p["y"])],
-        "items": [{"id": i["id"], "name": i["name"], "x": i["x"], "y": i["y"]} for i in a["items"] if known(i["x"], i["y"])],
+        "items": [{"id": i["id"], "name": i["name"], "x": i["x"], "y": i["y"], **({"dropped": True} if i.get("dropped") else {})} for i in a["items"] if known(i["x"], i["y"])],
         "units": units, "current": None if current in hidden else current, "round": enc.get("round", 1),
         "bystanders": [{"id": b, "name": title(b), "x": v["x"], "y": v["y"]} for b, v in (a.get("bystanders") or {}).items() if known(v["x"], v["y"])],
         "walk": walk, "feet_left": left, "trails": {c: t for c, t in (a.get("trails") or {}).items() if c in a["units"] and c not in hidden},
@@ -654,11 +689,12 @@ def summary_prompt(campaign_dir: Path, state: dict, a: dict, rnd: int, lines: li
             + " Tell it in one short beat (two sentences at most) and wait: the stage runs the next round.")
 
 
-def pump_step(campaign_dir: Path, state: dict, a: dict, rng=None, settings: dict | None = None, absent: frozenset = frozenset()) -> dict | None:
+def pump_step(campaign_dir: Path, state: dict, a: dict, rng=None, settings: dict | None = None, absent: dict[str, str] | None = None) -> dict | None:
     """One step of a fight on a board when it is not a player's turn. None when there is nothing to do now.
 
-    `absent` names the party members nobody plays (no seat, or the player is away). A downed party member also has no turn to play.
-    The stage ends their turn: a downed one rolls its death save first.
+    `absent` maps each party member nobody plays (no seat, or the player is away) to what the stage does on its turn: "skip" it,
+    play it like a companion ("companion": the creature planner), or take the "roll" turn (the nearest foe, the weapon that reaches).
+    A downed party member has no turn to play: it rolls its death save and the turn passes.
 
     - {"kind": "summary", "prompt"}: a round is over; the DM hears it once, if the setting is on.
     - {"kind": "over"}: no creature or no party member is standing (the DM ends the fight and tells it).
@@ -675,16 +711,16 @@ def pump_step(campaign_dir: Path, state: dict, a: dict, rng=None, settings: dict
     if a.get("pending") or cid not in a["units"]:
         return None
     rec = records.combatant(campaign_dir, state, cid)
-    pc = rec["kind"] == "pc"
-    if not is_foe(state, cid) and not (pc and (cid in absent or not standing(rec))):
+    pc, mode = rec["kind"] == "pc", (absent or {}).get(cid)
+    if not is_foe(state, cid) and not (pc and (mode or not standing(rec))):
         return None  # a player or the DM plays this turn
     if not standing_foes(campaign_dir, state, a) or not standing_pcs(campaign_dir, state, a):
         if a.get("announced_end"):
             return None
         a["announced_end"] = True
         return {"kind": "over", "won": bool(standing_pcs(campaign_dir, state, a))}
-    if pc:
-        return {"kind": "turn", "who": cid, "lines": pc_skip(campaign_dir, state, cid, rng, away=cid in absent), "pending": False}
+    if pc and (mode == "skip" or not standing(rec)):
+        return {"kind": "turn", "who": cid, "lines": pc_skip(campaign_dir, state, cid, rng, away=bool(mode)), "pending": False}
     if not standing(rec):
         return {"kind": "turn", "who": cid, "lines": encounters.next_turn(campaign_dir, state), "pending": False}
     turn_id = [cid, enc.get("round", 1)]
@@ -697,10 +733,31 @@ def pump_step(campaign_dir: Path, state: dict, a: dict, rng=None, settings: dict
         return {"kind": "dm", "prompt": dm_prompt(campaign_dir, state, a, cid)}
     from stage import foes  # the planner reads this module
 
-    played = foes.play_foe(campaign_dir, state, a, cid, rng)
+    played = (simple_turn if mode == "roll" else foes.play_foe)(campaign_dir, state, a, cid, rng)
     if not played["pending"]:
         a["asked"] = turn_id  # the turn stays on this creature for one more step, so the turn bar shows it while its roll plays
     return {"kind": "turn", "who": cid, "lines": played["lines"], "pending": played["pending"]}
+
+
+def simple_turn(campaign_dir: Path, state: dict, a: dict, cid: str, rng=None) -> dict:
+    """The "roll" turn of a party member nobody plays: attack the nearest foe with the weapon that reaches it, walking toward it first if
+    nothing reaches."""
+    foes_ = standing_enemies(campaign_dir, state, a, cid)
+    if not foes_:
+        return {"lines": [], "pending": False}
+    target = min(foes_, key=lambda f: arena.cheb(pos(a, cid), pos(a, f)))
+    lines = []
+    for walked in (False, True):
+        try:
+            return {"lines": lines + attack(campaign_dir, state, a, cid, default_weapon(campaign_dir, state, a, cid, target), target, rng=rng), "pending": False}
+        except BoardError as e:
+            if walked or not (dest := approach(campaign_dir, state, a, cid, target)):
+                return {"lines": lines + [f"{cid}: {e}"], "pending": False}
+            out = move(campaign_dir, state, a, cid, dest, rng=rng)
+            lines += out["lines"]
+            if out["pending"] or not standing(records.combatant(campaign_dir, state, cid)):
+                return {"lines": lines, "pending": bool(out["pending"])}
+    return {"lines": lines, "pending": False}
 
 
 def pc_skip(campaign_dir: Path, state: dict, cid: str, rng, away: bool) -> list[str]:
@@ -800,9 +857,11 @@ def use_zone(campaign_dir: Path, state: dict, a: dict, cid: str, ab: dict, aim, 
     spend_ability(campaign_dir, state, cid, ab)
     expr, dtype = ab["damage"][0]
     lines = resolve.save(campaign_dir, state, targets, ab["save"]["ability"], ab["save"]["dc"], damage_expr=expr, damage_type=dtype,
-                        half=ab["save"]["success"] == "half", rng=rng, cover=area_cover(a, cid, ab, aim, targets)) if targets else []
+                        half=ab["save"]["success"] == "half", rng=rng, cover=area_cover(a, cid, ab, aim, targets), attacker=cid) if targets else []
     names = ", ".join(records.combatant(campaign_dir, state, t)["name"] for t in targets) or "no one"
     note(a, f"{rec['name']} used {ab['name']} on {names}")
+    saved = sum(" save: " in ln and "— success" in ln for ln in lines)
+    rolls.stage_feed(f"{rec['name']} uses {ab['name']} on {names}" + (f": {saved} of {len(targets)} saved." if targets else "."))
     return [f"{cid} uses {ab['name']}: {len(targets)} in the area."] + lines
 
 
@@ -819,6 +878,7 @@ def use_spell_attack(campaign_dir: Path, state: dict, a: dict, cid: str, ab: dic
     lines = resolve.attack(campaign_dir, state, cid, weapon, target, rng=rng, cost=None, damage_expr=expr, damage_type=dtype,
                           bonus=ab.get("to_hit", 0), cover=arena.COVER_BONUS[check["cover"]], dis=check["dis"])
     note(a, brief(campaign_dir, state, a, [ln.replace(f" {weapon} ", f" {ab['name']} ", 1) for ln in lines], cid, ab["name"], target))
+    rolls.stage_feed(f"{rec['name']} casts {ab['name']} at {records.combatant(campaign_dir, state, target)['name']}.")
     return pulled + [f"{cid} casts {ab['name']}."] + lines
 
 
@@ -848,18 +908,26 @@ def shove(campaign_dir: Path, state: dict, a: dict, cid: str, target: str, rng=N
     if arena.cheb(here, there) > 1:
         raise BoardError(f"{target} is {arena.cheb(here, there) * TILE_FT} ft away. Shove needs it next to you.")
     me, foe = records.combatant(campaign_dir, state, cid), records.combatant(campaign_dir, state, target)
-    mine = dice.d20(rng)[0] + records.skill_bonus(me, "athletics")
-    theirs = dice.d20(rng)[0] + max(records.skill_bonus(foe, "athletics"), records.skill_bonus(foe, "acrobatics"))
+    (k1, f1), (k2, f2) = dice.d20(rng), dice.d20(rng)
+    skill = max(("athletics", "acrobatics"), key=lambda sk: records.skill_bonus(foe, sk))  # the target picks its better skill
+    mine, theirs = k1 + records.skill_bonus(me, "athletics"), k2 + records.skill_bonus(foe, skill)
     tracker.spend_turn(state, cid, "bonus", quiet=True)
     lines = pulled + [f"{cid} shoves {target}: Athletics {mine} against {theirs}."]
     head = f"{me['name']} shoves {foe['name']}: {mine} against {theirs}."
-    if mine < theirs:
-        rolls.stage_feed(f"{head} {foe['name']} holds its ground.")
-        return lines + [f"{target} holds its ground."]
     dx, dy = (there[0] > here[0]) - (there[0] < here[0]), (there[1] > here[1]) - (there[1] < here[1])
     dest = (there[0] + dx, there[1] + dy)
     solid_cells, others = arena.blocked_cells(a) - {c for c in arena.blocked_cells(a) if a["grid"][c[1]][c[0]] == arena.HAZARD}, set(occupied(campaign_dir, state, a, skip=target))
-    if not (0 <= dest[0] < a["w"] and 0 <= dest[1] < a["h"]) or dest in solid_cells or dest in others:  # no room to push: knock it prone
+    blocked = not (0 <= dest[0] < a["w"] and 0 <= dest[1] < a["h"]) or dest in solid_cells or dest in others
+    result = "Holds" if mine < theirs else "Prone" if blocked else "Pushed"  # the label that floats over the target when the window closes
+    won = mine >= theirs
+    entries = [rolls.roll_entry(me, {"kept": k1, "faces": f1, "mode": "normal", "bonus": []}, [{"label": "Athletics", "value": records.skill_bonus(me, "athletics")}], "success" if won else "fail"),
+               rolls.roll_entry(foe, {"kept": k2, "faces": f2, "mode": "normal", "bonus": []}, [{"label": skill.capitalize(), "value": records.skill_bonus(foe, skill)}], "fail" if won else "success")]
+    rolls.stage_roll(f"{me['name']} shoves {foe['name']}: {mine} against {theirs}", mine, rolls.d20_groups(f1, k1) + rolls.d20_groups(f2, k2), False,
+                     rolls.roll_detail("check", "Shove", f"Contest · {me['name']} → {foe['name']}", entries) | {"attacker": cid, "blows": {target: result}})
+    if mine < theirs:
+        rolls.stage_feed(f"{head} {foe['name']} holds its ground.")
+        return lines + [f"{target} holds its ground."]
+    if blocked:  # no room to push: knock it prone
         encounters.condition(state, target, "add", "prone")
         rolls.stage_feed(f"{head} Nowhere to go: {foe['name']} is knocked prone.")
         return lines + [f"{target} is knocked prone: something blocks the way."]
@@ -884,7 +952,9 @@ def hide(campaign_dir: Path, state: dict, a: dict, cid: str, rng=None) -> list[s
     if "— success" in done:
         encounters.condition(state, cid, "add", "hidden")
     name = records.combatant(campaign_dir, state, cid)["name"]
-    return [f"{name} slips out of sight." if "— success" in done else f"{name} tries to hide, and is noticed."]  # the DC and the roll stay on the stage
+    line = f"{name} slips out of sight." if "— success" in done else f"{name} tries to hide, and is noticed."  # the DC and the roll stay on the stage
+    rolls.stage_feed(line)
+    return [line]
 
 
 def retreat_tiles(campaign_dir: Path) -> int:

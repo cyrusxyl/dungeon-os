@@ -19,7 +19,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
-from dnd_cli.combat import tracker  # noqa: E402
+from dnd_cli.combat import encounters, tracker  # noqa: E402
 from stage import arena, board  # noqa: E402
 from stage import server  # noqa: E402
 from stage.server import create_app  # noqa: E402
@@ -251,11 +251,16 @@ async def routes(c: Path, state: dict) -> None:
     check("only the player of the character improvises", status == 403)
     status, r = await api(app, "POST", "/api/arena/improvise", {"who": "aragorn", "text": "I throw a bottle in the goblin's face"})
     check("the DM hears the words and the suggested ruling", status == 200 and len(sent) == 1 and "improvises" in sent[0] and "Suggested ruling" in sent[0] and "1d4" in sent[0], str(sent))
+    check("the feed echoes what the player tried, and says the DM decides", stage.state["feed"][-1]["text"] == "Aragorn tries: I throw a bottle in the goblin's face (the DM decides)", str(stage.state["feed"][-1:]))
     sent.clear()
     state0 = tracker.load_state(c)
     state0["active_encounter"]["resources"]["aragorn"] = {}
     tracker.save_state(c, state0)
+    st = tracker.load_state(c)
+    encounters.condition(st, "legolas", "add", "prone", rounds=1)  # it ends as legolas's turn starts
+    tracker.save_state(c, st)
     status, r = await api(app, "POST", "/api/end-turn", {"who": "aragorn"})
+    check("a condition that ends on End turn shows in the feed, and the turn line does not", any("prone ends" in f["text"] for f in stage.state["feed"][-3:]) and not any(f["text"].startswith("Round ") for f in stage.state["feed"][-3:]), str(stage.state["feed"][-3:]))
     check("End turn moves the tracker and does not call the DM", status == 200 and not sent and tracker.load_state(c)["active_encounter"]["current_turn"] == "legolas")
     await api(app, "POST", "/api/end-turn", {"who": "legolas"})
     check("the turn is a goblin's now", tracker.load_state(c)["active_encounter"]["current_turn"] in ("goblin#1", "goblin#2"))

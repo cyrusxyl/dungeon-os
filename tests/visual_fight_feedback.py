@@ -27,7 +27,7 @@ import uvicorn  # noqa: E402
 import websockets  # noqa: E402
 
 from dnd_cli import character  # noqa: E402
-from dnd_cli.combat import resolve, tracker  # noqa: E402
+from dnd_cli.combat import encounters, resolve, tracker  # noqa: E402
 from stage import arena, beat, board  # noqa: E402
 from stage.server import create_app  # noqa: E402
 from test_rules import Fixed, campaign, fight  # noqa: E402
@@ -155,7 +155,128 @@ async def death_scenario(page: Page, c: Path) -> None:
     check("the feed shows the death save and the turn has passed", "Death Saving Throw" in bar and "Legolas's turn" in bar, bar.replace("\n", " | "))
     pips = await page.eval("[...document.querySelectorAll('[aria-label^=\"Death saves\"]')].map(e => e.getAttribute('aria-label'))")
     marks = [int(n) for n in re.findall(r"\d+", pips[0])] if len(pips) == 1 else []  # the die is random: one more mark than the two it had
-    check("the party card shows one more death-save mark", sum(marks) == 3, str(pips))
+    check("the party card shows one more death-save mark (none if the die was a 20: back up)", sum(marks) == 3 or pips == [], str(pips))
+
+
+async def thrown_scenario(page: Page, c: Path, arena_id: str) -> None:
+    print("a thrown weapon lies on the board")
+    sheet = character.load(c, "aragorn")
+    sheet["weapons"].append({"name": "Dart", "item": "Dart", "attack_bonus": 4, "damage": "1d4+2", "damage_type": "piercing", "properties": ["finesse", "thrown"], "equipped": True})
+    sheet["inventory"].append({"name": "Dart", "quantity": 1})
+    character.save(c, "aragorn", sheet)
+    state = tracker.load_state(c)
+    a = arena.load(c, arena_id)
+    ax, ay = board.pos(a, "aragorn")
+    far = next(cell for d in (3, 2, 4) for cell in ((ax + d, ay), (ax, ay + d), (ax - d, ay), (ax, ay - d))
+               if 0 <= cell[0] < a["w"] and 0 <= cell[1] < a["h"] and cell not in arena.blocked_cells(a) and cell not in board.occupied(c, state, a))
+    a["units"]["goblin#2"] = {"x": far[0], "y": far[1]}
+    lines = board.attack(c, state, a, "aragorn", "Dart", "goblin#2", rng=Fixed(15, 3))
+    arena.save(c, arena_id, a)
+    tracker.save_state(c, state)
+    beat.append(c, [{"type": "arena_updated", "arena": arena_id}])
+    await asyncio.sleep(2)
+    await page.shot("thrown")
+    items = await page.eval(f"fetch('/api/arena/{arena_id}').then(r => r.json()).then(v => v.items.filter(i => i.name === 'Dart').map(i => i.name + '@' + i.x + ',' + i.y))")
+    check("the dart is an item of the board the browser gets, next to the goblin", len(items) == 1 and items[0].startswith("Dart@")
+          and arena.cheb(tuple(int(n) for n in items[0][5:].split(",")), far) == 1, f"{items} {lines[:1]}")
+
+
+async def note_scenario(page: Page) -> None:
+    print("a refusal stays on the board long enough to read")
+    await base.click_card(page, "Shove")  # the shove used the bonus action: the card is off, and says why
+    await asyncio.sleep(6)
+    note = await page.eval("[...document.querySelectorAll('span')].map(e => e.textContent).find(t => t.includes('bonus action is used')) || ''")
+    check("the reason is still shown six seconds later (it was gone after four)", "bonus action is used" in note, note)
+
+
+async def feed_scenario(page: Page, c: Path) -> None:
+    print("the newest line of the feed is whole")
+    text = "Aragorn shoves Guard: 3 against 11. Nowhere to go, so the Guard is knocked prone and cannot stand again until it spends half of its movement"
+    beat.append(c, [{"type": "feed", "text": text}])
+    await asyncio.sleep(1)
+    await page.shot("feed-wrap")
+    cut = await page.eval("(() => { const li = [...document.querySelectorAll('[aria-label=\"What just happened\"] li')].at(-1); return li ? [li.textContent, li.scrollWidth > li.clientWidth, li.getBoundingClientRect().height] : null })()")
+    check("the newest line shows all its words, on more than one line", cut and cut[0] == text and not cut[1] and cut[2] > 24, str(cut))
+
+
+async def condition_scenario(page: Page, c: Path, arena_id: str) -> None:
+    print("a condition shows as a chip under the unit")
+    chip = pixels(255, 179, 71)  # the chip colour (#ffb347)
+    before = await page.eval(chip)
+    state = tracker.load_state(c)
+    encounters.condition(state, "goblin#2", "add", "prone")
+    tracker.save_state(c, state)
+    beat.append(c, [{"type": "arena_updated", "arena": arena_id}])
+    await asyncio.sleep(1.5)
+    await page.shot("condition-chip")
+    after = await page.eval(chip)
+    check("no chip without a condition, a chip after prone", before == 0 and after > 40, f"{before} -> {after}")
+
+
+async def shove_scenario(page: Page, c: Path, arena_id: str) -> None:
+    print("a shove has a roll window, and its result floats over the target")
+    grey = pixels(216, 216, 216)  # the word of a shove the target holds (#d8d8d8)
+    state = tracker.load_state(c)
+    state["active_encounter"]["resources"]["aragorn"] = {}
+    a = arena.load(c, arena_id)
+    board.require_turn(state, "aragorn")
+    os.environ["DUNGEON_STAGE_LOG"] = str(beat.log_path(c))
+    board.shove(c, state, a, "aragorn", "goblin#1", rng=Fixed(1, 20))  # Aragorn rolls a 1: the goblin holds its ground
+    tracker.save_state(c, state)
+    arena.save(c, arena_id, a)
+    os.environ.pop("DUNGEON_STAGE_LOG", None)
+    beat.append(c, [{"type": "arena_updated", "arena": arena_id}])
+    early, late = 0, 0
+    for _ in range(200):
+        open_ = await rolling(page)
+        n = await page.eval(grey)
+        if open_:
+            early += n
+        elif n:
+            late = n
+            await page.shot("shove-holds")
+            break
+        await asyncio.sleep(0.1)
+    check("the roll window has opened for the shove", early == 0 and late > 0, f"{early} {late}")
+    check("when it closes the word floats over the goblin", late > 0, str(late))
+
+
+async def area_scenario(page: Page, c: Path, arena_id: str) -> None:
+    print("an area spell shows what each creature took")
+    await asyncio.sleep(2.5)  # the word of the shove before has faded
+    grey = pixels(216, 216, 216)
+    state = tracker.load_state(c)
+    os.environ["DUNGEON_STAGE_LOG"] = str(beat.log_path(c))
+    resolve.save(c, state, ["goblin#1", "goblin#2"], "dexterity", 13, damage_expr="2d6", damage_type="fire", rng=Fixed(3, 3, 1, 20), attacker="aragorn")
+    tracker.save_state(c, state)
+    os.environ.pop("DUNGEON_STAGE_LOG", None)
+    beat.append(c, [{"type": "arena_updated", "arena": arena_id}])
+    early, red, saved = 0, 0, 0
+    for _ in range(300):
+        open_ = await rolling(page)
+        r, g = await page.eval(NUMBER), await page.eval(grey)
+        if open_:
+            early += r + g
+        elif r or g:
+            red, saved = max(red, r), max(saved, g)
+            if red and saved:
+                await page.shot("area-blows")
+                break
+        await asyncio.sleep(0.1)
+    check("nothing floats while the save window is open", early == 0, str(early))
+    check("then the goblin that failed shows its damage and the one that saved shows Saved", red > 0 and saved > 0, f"{red} {saved}")
+
+
+async def seat_mode_scenario(page: Page) -> None:
+    print("a seat chooses what the stage does when nobody plays it")
+    pick = """(() => { const s = document.querySelector('select[aria-label="When nobody plays you"]'); if (!s) return null;
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, 'roll'); s.dispatchEvent(new Event('change', { bubbles: true })); return s.options.length })()"""
+    check("each seat has the three choices, and skip is the first", await page.eval("document.querySelector('select[aria-label=\"When nobody plays you\"]')?.value") == "skip")
+    check("a choice is sent", await page.eval(pick) == 3)
+    await asyncio.sleep(1.2)
+    await page.shot("seat-mode")
+    modes = await page.eval("[...document.querySelectorAll('select[aria-label=\"When nobody plays you\"]')].map(s => s.value)")
+    check("the choice comes back from the server and stays", modes[0] == "roll", str(modes))
 
 
 def main() -> int:
@@ -202,7 +323,14 @@ def main() -> int:
                 await page.click("Play all free")
                 await asyncio.sleep(1.2)
                 await scenarios(page, c, arena_id)
+                await thrown_scenario(page, c, arena_id)
+                await shove_scenario(page, c, arena_id)
+                await area_scenario(page, c, arena_id)
+                await condition_scenario(page, c, arena_id)
+                await feed_scenario(page, c)
+                await note_scenario(page)
                 await xp_scenario(page, c)
+                await seat_mode_scenario(page)
                 await death_scenario(page, c)
         asyncio.run(run())
     finally:

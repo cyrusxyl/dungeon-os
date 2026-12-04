@@ -182,7 +182,7 @@ class Stage:
                 out = board.answer(self.campaign_dir, state, a, False)
                 done = {"kind": "turn", "who": p["against"], "lines": out["lines"], "pending": bool(out["pending"])}
             else:
-                absent = frozenset(c for c in a["units"] if c not in self.seats.owners or c in self.seats.away)
+                absent = {c: m for c in a["units"] if (m := self.seats.absent(c))}
                 done = board.pump_step(self.campaign_dir, state, a, settings=settings, absent=absent)
             self.watch_reaction(a)
             return done
@@ -476,6 +476,11 @@ class Stage:
         # replay "exited".
         self.fold([event])
         self.pump_due = self.pump_due or event["type"] == "arena_updated"
+        await self.broadcast()
+
+    async def feed(self, *texts: str) -> None:
+        """Lines for the feed that every screen shows now. A server event: it is not written to the log."""
+        self.fold([{"type": "feed", "text": t} for t in texts])
         await self.broadcast()
 
     def away_note(self) -> str:
@@ -1076,6 +1081,9 @@ def create_app(
     async def api_seat_away(request: Request):
         return await seat_call(request, lambda s, d, who, b: s.set_away(d, who, bool(b.get("away"))))
 
+    async def api_seat_mode(request: Request):
+        return await seat_call(request, lambda s, d, who, b: s.set_mode(d, who, str(b.get("mode"))))
+
     async def api_host_claim(request: Request):
         stage = need()
         device = require_device(request)
@@ -1520,6 +1528,7 @@ def create_app(
             lines = await run_in_threadpool(with_rules, stage, end_and_skip)
         except RulesError as e:
             return error(str(e), 400)
+        await stage.feed(*(ln for ln in lines if not ln.startswith("Round ")))  # a condition that ends, a turn skipped; the turn bar shows whose turn it is
         state = tracker.load_state(stage.campaign_dir)
         now = state["active_encounter"]["current_turn"]
         name = stage.char_name(who)
@@ -1802,6 +1811,7 @@ def create_app(
             line = await run_in_threadpool(build)
         except (board.BoardError, RulesError) as e:
             return error(str(e), 400)
+        await stage.feed(f"{stage.char_name(who)} tries: {text} (the DM decides)")
         await stage.submit(line)
         return JSONResponse({"ok": True})
 
@@ -1992,6 +2002,7 @@ def create_app(
         Route("/api/seat/claim", api_seat_claim, methods=["POST"]),
         Route("/api/seat/release", api_seat_release, methods=["POST"]),
         Route("/api/seat/away", api_seat_away, methods=["POST"]),
+        Route("/api/seat/mode", api_seat_mode, methods=["POST"]),
         Route("/api/host/claim", api_host_claim, methods=["POST"]),
         Route("/api/party", api_party),
         Route("/api/effects", api_effects, methods=["POST"]),

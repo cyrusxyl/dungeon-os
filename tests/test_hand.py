@@ -8,6 +8,7 @@ Plain asserts so no test runner is needed. It reads the cached 5e API data under
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -17,7 +18,7 @@ sys.path.insert(0, str(REPO))
 
 from dnd_cli import character, effects  # noqa: E402
 from dnd_cli.combat import encounters, records, tracker  # noqa: E402
-from stage import board, hand, improvise  # noqa: E402
+from stage import arena, board, hand, improvise  # noqa: E402
 from tests.test_board import dark, setup  # noqa: E402
 from tests.test_rules import Fixed, staged  # noqa: E402
 
@@ -36,6 +37,25 @@ def raises(fn) -> str | None:
     except board.BoardError as e:
         return str(e)
     return None
+
+
+LOG = Path(tempfile.mkdtemp(prefix="hand-log-")) / "events.ndjson"
+
+
+def listen() -> None:
+    """Send the rules' lines for the stage to a log this test reads (`staged` in test_rules takes the variable away again)."""
+    os.environ["DUNGEON_STAGE_LOG"] = str(LOG)
+
+
+def fed() -> list[str]:
+    """The feed lines the rules wrote since the last call."""
+    out = [e["text"] for e in map(json.loads, LOG.read_text().splitlines()) if e["type"] == "feed"] if LOG.exists() else []
+    LOG.write_text("")
+    return out
+
+
+def items_has(sheet: dict, name: str) -> bool:
+    return any(r["name"] == name for r in sheet["inventory"])
 
 
 def by_id(items: list[dict]) -> dict:
@@ -98,6 +118,7 @@ def test_odds_with_gear() -> None:
 
 
 def test_spells() -> None:
+    listen()
     print("hand: spells")
     with tempfile.TemporaryDirectory() as tmp:
         c, state, a = setup(Path(tmp), at={"goblin#1": (5, 3), "goblin#2": (6, 3), "boss": (10, 6)})
@@ -116,12 +137,20 @@ def test_spells() -> None:
         lines = hand.act(c, state, a, "aragorn", "spell:fireball", aim=(6, 3), rng=Fixed(10, 3, 3, 3, 3, 3, 3, 3, 3, 12, 12))
         check("a fireball is cast: it uses the action and a level 3 slot, and the creatures save", tracker.turn_used(state, "aragorn")["action"]
               and character.load(c, "aragorn")["spellcasting"]["spell_slots"]["3"]["remaining"] == 0 and sum("save" in ln for ln in lines) >= 2)
+        window = [e["detail"] for e in map(json.loads, LOG.read_text().splitlines()) if e["type"] == "roll" and e.get("detail", {}).get("kind") == "save"]
+        check("the save window says who cast it and what each creature took, so the board can show it", len(window) == 1 and window[0]["attacker"] == "aragorn"
+              and set(window[0]["blows"]) == {r["who"] for r in window[0]["rolls"]} and window[0]["blows"]["legolas"] == "15"  # half of 31 on a save
+              and window[0]["blows"]["goblin#2"] == "31", str(window[0]["blows"]))
+        told = fed()
+        check("the feed says who used the area spell, on whom, and how many saved", any(t.startswith("Aragorn uses Fireball on ") and " saved." in t for t in told), str(told))
         check("with the action used it is off", by_id(hand.listing(c, state, a, "aragorn"))["spell:fireball"]["why"] == "The action is used.")
         state["active_encounter"]["resources"]["aragorn"] = {}
         msg = raises(lambda: hand.act(c, state, a, "aragorn", "spell:fireball", aim=(6, 3)))
         check("a spell with no slot is refused, and costs nothing", msg == "No spell slot left." and not tracker.turn_used(state, "aragorn")["action"])
         msg = raises(lambda: hand.act(c, state, a, "aragorn", "spell:fire-bolt", target="boss", rng=Fixed(15, 6)))
         check("a cantrip attack on a creature in sight works and spends the action", msg is None and tracker.turn_used(state, "aragorn")["action"])
+        told = fed()
+        check("the feed says who casts what at whom", any(t.startswith("Aragorn casts Fire Bolt at ") for t in told), str(told))
         state["active_encounter"]["resources"]["aragorn"] = {}
         check("a spell attack needs a target, an area needs an aim", "target" in (raises(lambda: hand.act(c, state, a, "aragorn", "spell:fire-bolt")) or "")
               and "aim" in (raises(lambda: hand.act(c, state, a, "aragorn", "spell:burning-hands")) or ""))
@@ -147,6 +176,7 @@ def test_spells() -> None:
 
 
 def test_actions() -> None:
+    listen()
     print("hand: shove, hide and the stances")
     with tempfile.TemporaryDirectory() as tmp:
         c, state, a = setup(Path(tmp), at={"goblin#1": (3, 3), "goblin#2": (9, 5)})
@@ -161,6 +191,11 @@ def test_actions() -> None:
               and any(x["condition"] == "prone" for x in state["active_encounter"]["conditions"]["goblin#1"]))
         texts = [x["text"] for x in feed if x["type"] == "feed"]
         check("the feed has one line, with the roll and the outcome", len(texts) == 1 and "against" in texts[0] and "knocked prone" in texts[0], str(feed))
+        window = [x for x in feed if x["type"] == "roll"]
+        d = window[0]["detail"] if window else {}
+        check("a shove has a roll window: both d20s, who shoved whom, and the label that floats over the target",
+              len(window) == 1 and d["title"] == "Shove" and [r["who"] for r in d["rolls"]] == ["aragorn", "goblin#1"] and d["attacker"] == "aragorn"
+              and d["blows"] == {"goblin#1": "Prone"} and d["rolls"][0]["outcome"] == "success" and d["rolls"][1]["outcome"] == "fail", str(window))
         state["active_encounter"]["resources"]["aragorn"] = {}
         check("a shove at a creature that is not next to you is refused", "ft away" in (raises(lambda: hand.act(c, state, a, "aragorn", "shove", target="goblin#2")) or ""))
     with tempfile.TemporaryDirectory() as tmp:
@@ -181,9 +216,12 @@ def test_actions() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         c, state, a = setup(Path(tmp), at={"goblin#1": (8, 3), "goblin#2": (9, 5)})
         state["active_encounter"]["current_turn"] = "legolas"
+        listen()
         lines = hand.act(c, state, a, "legolas", "hide", rng=Fixed(20))
         check("hide: stealth against the best passive Perception; a success is hidden", tracker.has_condition(state, "legolas", "hidden") and tracker.turn_used(state, "legolas")["action"], str(lines))
         check("the DC and the roll stay on the stage: the lines say only what the story needs", lines == ["Legolas slips out of sight."])
+        told = fed()
+        check("the feed carries the hide result", "Legolas slips out of sight." in told, str(told))
         state["active_encounter"]["resources"]["legolas"] = {}
         encounters.condition(state, "legolas", "remove", "hidden")
         hand.act(c, state, a, "legolas", "hide", rng=Fixed(1))
@@ -274,6 +312,58 @@ def test_items() -> None:
               and hand.act(c, state, a, "aragorn", "pickup:item#2") == ["aragorn picks up Stone."])
 
 
+def test_features() -> None:
+    print("hand: a feature the engine does not play out says what it does")
+    from dnd_cli import actions
+    for name in ("Rage", "Channel Divinity", "Wild Shape", "Divine Sense"):
+        line = actions.FEATURES[name]["run"]({"cid": "aragorn"})[0][0]
+        check(f"{name}: the line carries its effect", line == f"aragorn uses {name}: {actions.FEATURES[name]['info']}." and len(line) > len(f"aragorn uses {name}."), line)
+    check("Rage names its bonus and its resistance", "resistance" in actions.FEATURES["Rage"]["run"]({"cid": "aragorn"})[0][0])
+
+
+def test_thrown() -> None:
+    print("hand: a thrown weapon lies on the ground until it is picked up")
+    with tempfile.TemporaryDirectory() as tmp:
+        c, state, a = setup(Path(tmp), at={"goblin#1": (6, 3), "goblin#2": (9, 5)})
+        sheet = character.load(c, "aragorn")
+        sheet["weapons"].append({"name": "Dart", "item": "Dart", "attack_bonus": 4, "damage": "1d4+2", "damage_type": "piercing",
+                                 "properties": ["finesse", "thrown"], "equipped": True})
+        sheet["weapons"].append({"name": "Hammer", "item": "Hammer", "attack_bonus": 4, "damage": "1d4+2", "damage_type": "bludgeoning",
+                                 "properties": ["thrown", "returning"], "equipped": True})
+        sheet["inventory"] = [{"name": "Dart", "quantity": 1}, {"name": "Hammer", "quantity": 1}]
+        character.save(c, "aragorn", sheet)
+        dart = next(x for x in records.combatant(c, state, "aragorn")["attacks"] if x["name"] == "Dart")
+        check("a weapon with the thrown property has a throwing range", dart["range_ft"] == 20 and dart["reach_ft"] == 5)
+        lines = board.attack(c, state, a, "aragorn", "Dart", "goblin#1", rng=Fixed(15, 3))
+        check("the log says it was thrown", any("Dart (thrown) → goblin#1" in ln for ln in lines), str(lines))
+        drop = next((i for i in a["items"] if i.get("dropped")), None)
+        check("it lies on a free tile next to the target, as an item of the board", drop is not None and drop["name"] == "Dart" and arena.cheb((drop["x"], drop["y"]), (6, 3)) == 1
+              and (drop["x"], drop["y"]) not in board.occupied(c, state, a))
+        gone = character.load(c, "aragorn")
+        check("it leaves the inventory, and it is no attack until it is back", not items_has(gone, "Dart") and all(w["name"] != "Dart" for w in gone["weapons"]))
+        lines = board.attack(c, state, a, "aragorn", "Hammer", "goblin#1", rng=Fixed(15, 3), cost=None)
+        check("a returning weapon is thrown and comes back: no item on the ground", any("(thrown)" in ln for ln in lines) and len([i for i in a["items"] if i.get("dropped")]) == 1
+              and items_has(character.load(c, "aragorn"), "Hammer"))
+        raised = raises(lambda: hand.act(c, state, a, "aragorn", f"pickup:{drop['id']}"))
+        check("it cannot be picked up from afar", raised is not None)
+        board.move(c, state, a, "aragorn", (drop["x"], drop["y"]))
+        ab = by_id(hand.listing(c, state, a, "aragorn"))
+        check("on its tile the pick-up is offered", ab[f"pickup:{drop['id']}"]["why"] is None)
+        walked = dict(state["active_encounter"]["resources"]["aragorn"])
+        hand.act(c, state, a, "aragorn", f"pickup:{drop['id']}")
+        back = character.load(c, "aragorn")
+        res = state["active_encounter"]["resources"]["aragorn"]
+        check("picking it up puts it back in the inventory and in the hand", items_has(back, "Dart") and any(w["name"] == "Dart" for w in back["weapons"]) and not any(i.get("dropped") for i in a["items"]))
+        check("it costs the walk only: the pick-up spends no action and no free object interaction", res == walked and not res.get("object") and res["moved"] > 0)
+    with tempfile.TemporaryDirectory() as tmp:
+        c, state, a = setup(Path(tmp), at={"goblin#1": (6, 3), "goblin#2": (9, 5)})
+        foe = state["active_encounter"]["monsters"]["goblin#1"]
+        foe["attacks"] = [{"name": "Spear", "bonus": 4, "reach_ft": 5, "range_ft": 20, "damage": [["1d6+2", "piercing"]]}]
+        lines = board.attack(c, state, a, "goblin#1", "Spear", "aragorn", rng=Fixed(15, 3))
+        check("a creature throws its spear from range, and it lies near the target", any("Spear (thrown) → aragorn" in ln for ln in lines) and any(i["name"] == "Spear" and i.get("dropped") for i in a["items"]), str(lines))
+        check("it is left with its fists", [x["name"] for x in foe["attacks"]] == ["Unarmed Strike"])
+
+
 def test_paladin() -> None:
     print("hand: Lay on Hands and Divine Smite")
     with tempfile.TemporaryDirectory() as tmp:
@@ -301,7 +391,7 @@ def test_paladin() -> None:
 
 
 if __name__ == "__main__":
-    for t in (test_listing, test_attack_without_reach_or_range, test_odds_with_gear, test_spells, test_actions, test_improvise, test_items, test_paladin):
+    for t in (test_listing, test_attack_without_reach_or_range, test_odds_with_gear, test_spells, test_actions, test_improvise, test_items, test_features, test_thrown, test_paladin):
         t()
     print(f"\n{PASS} passed, {FAIL} failed")
     raise SystemExit(1 if FAIL else 0)

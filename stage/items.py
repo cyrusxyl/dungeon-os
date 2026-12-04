@@ -37,11 +37,13 @@ def ally_targets(campaign_dir: Path, state: dict, a: dict, cid: str) -> list[dic
 
 
 def pickups(state: dict, a: dict, cid: str) -> list[dict]:
-    """The objects on the tiles next to the character: a free object interaction each turn."""
+    """The objects the character can pick up: one next to it for a free object interaction a turn, or a thrown weapon on its own tile
+    (that costs only the walk there)."""
     here, free = board.pos(a, cid), object_free(state, cid)
-    return [{"id": f"pickup:{i['id']}", "name": f"Pick up {i['name']}", "cost": "free", "kind": "pickup", "source": "board", "text": "Free object interaction",
-             "stat": "", "why": None if free else "The free object interaction of this turn is used."}
-            for i in a["items"] if arena.cheb(here, (i["x"], i["y"])) <= 1]
+    return [{"id": f"pickup:{i['id']}", "name": f"Pick up {i['name']}", "cost": "free", "kind": "pickup", "source": "board",
+             "text": "Walk onto it" if i.get("dropped") else "Free object interaction", "stat": "",
+             "why": None if free or i.get("dropped") else "The free object interaction of this turn is used."}
+            for i in a["items"] if arena.cheb(here, (i["x"], i["y"])) <= (0 if i.get("dropped") else 1)]
 
 
 def consume(campaign_dir: Path, cid: str, name: str) -> None:
@@ -66,14 +68,17 @@ def heal(campaign_dir: Path, state: dict, a: dict, cid: str, ab: dict, target: s
 
 def pick_up(campaign_dir: Path, state: dict, a: dict, cid: str, pick_id: str) -> list[str]:
     obj = next((i for i in a["items"] if f"pickup:{i['id']}" == pick_id), None)
-    if obj is None or arena.cheb(board.pos(a, cid), (obj["x"], obj["y"])) > 1:
-        raise board.BoardError("there is nothing like that next to you.")
-    if not object_free(state, cid):
+    if obj is None or arena.cheb(board.pos(a, cid), (obj["x"], obj["y"])) > (0 if obj.get("dropped") else 1):
+        raise board.BoardError("there is nothing like that within reach." if not (obj and obj.get("dropped")) else "walk onto it first.")
+    if not obj.get("dropped") and not object_free(state, cid):
         raise board.BoardError("The free object interaction of this turn is used.")
     sh = character.load(campaign_dir, cid)
     items.add(sh, obj["name"], 1)
+    if (w := obj.get("weapon")) and not any(x["name"] == w["name"] for x in sh["weapons"]):
+        sh["weapons"].append(w)  # a thrown weapon is an attack again
     character.save(campaign_dir, cid, sh)
     a["items"].remove(obj)
-    state["active_encounter"].setdefault("resources", {}).setdefault(cid, {})["object"] = True
+    if not obj.get("dropped"):
+        state["active_encounter"].setdefault("resources", {}).setdefault(cid, {})["object"] = True
     board.note(a, f"{records.combatant(campaign_dir, state, cid)['name']} picked up {obj['name']}")
     return [f"{cid} picks up {obj['name']}."]

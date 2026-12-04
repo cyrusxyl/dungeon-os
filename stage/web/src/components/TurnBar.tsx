@@ -72,10 +72,10 @@ export function TurnBar({ party, dmStatus, feed, compact = false }: { party: Par
             <Slot key={o.id} o={o} party={party} current={o.id === combat.current} compact={compact} />
           ))}
         </ol>
-        {/* What just happened: an enemy's attack and its damage, in words, on every screen. */}
+        {/* What just happened: an enemy's attack and its damage, in words, on every screen. The newest line wraps, so a result is never cut. */}
         <ul aria-label="What just happened" aria-live="polite" className="flex flex-col text-sm leading-tight text-[var(--parchment)]">
-          {feed.slice(compact ? -1 : -2).map((f) => (
-            <li key={f.seq} className="truncate">
+          {feed.slice(compact ? -1 : -2).map((f, i, shown) => (
+            <li key={f.seq} className={i === shown.length - 1 ? '' : 'truncate'}>
               {f.text}
             </li>
           ))}

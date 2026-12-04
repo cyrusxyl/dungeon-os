@@ -130,6 +130,15 @@ function drawMarks(ctx: CanvasRenderingContext2D, g: Geometry, u: ArenaUnit, see
   ctx.fillRect(cx - 13, cy + 7, 26, 4)
   ctx.fillStyle = RING[u.team]
   ctx.fillRect(cx - 12, cy + 8, Math.round((24 * fill) / 100), 2)
+  // One chip for each condition (prone, hidden, dodging...), under the bar, so the table sees it without opening a list.
+  u.conditions.forEach((name, i) => {
+    ctx.fillStyle = CHIP
+    ctx.fillRect(cx - 13 + i * 10, cy + 13, 9, 9)
+    ctx.fillStyle = '#000'
+    ctx.font = 'bold 8px sans-serif'
+    ctx.textAlign = 'center'
+    ctx.fillText(CONDITION_MARK[name] ?? name.charAt(0).toUpperCase(), cx - 13 + i * 10 + 4.5, cy + 20)
+  })
 }
 
 function draw(
@@ -164,6 +173,19 @@ function draw(
     ctx.beginPath()
     ctx.ellipse(cx, cy, 5, 3, 0, 0, Math.PI * 2)
     ctx.fill()
+    if (item.dropped) {
+      // A thrown weapon: the tile is marked and named, so the party can find it.
+      diamond(ctx, g, item.x, item.y, 'rgba(255, 210, 74, 0.2)', '#ffd24a', 2)
+      ctx.setTransform(S, 0, 0, S, 0, 0)
+      ctx.font = 'bold 9px sans-serif'
+      ctx.textAlign = 'center'
+      ctx.lineWidth = 3
+      ctx.strokeStyle = '#000'
+      ctx.strokeText(item.name, cx, cy - 20)
+      ctx.fillStyle = '#ffd24a'
+      ctx.fillText(item.name, cx, cy - 20)
+      ctx.fillStyle = '#7fb2d6'
+    }
   }
 
   const centre = roomCentre(view.grid)
@@ -217,6 +239,9 @@ interface Blow {
   miss: boolean
   t0: number
 }
+const CHIP = '#ffb347'
+const CONDITION_MARK: Record<string, string> = { prone: 'P', hidden: 'H', dodging: 'D', disengaged: 'E', dashing: '»', helping: '+' }
+const NOTE_MS = 10000 // a refusal stays long enough to read
 const LUNGE_MS = 250
 const BLOW_MS = 1000
 
@@ -312,10 +337,16 @@ export function ArenaView({ state, arenaId, actingAs, mine, status, onEnd }: { s
     () =>
       onRollDone((roll) => {
         const d = roll.detail
-        if (d?.kind !== 'attack' || !d.attacker || !d.defender || !d.rolls[0]) return
-        const miss = d.rolls[0].outcome === 'miss' || d.rolls[0].outcome === 'fumble'
-        const dmg = (d.damage ?? []).reduce((n, x) => n + x.total, 0)
-        blows.current.push({ from: d.attacker, to: d.defender, text: miss ? 'Miss' : String(dmg), miss, t0: performance.now() })
+        if (!d?.attacker || !d.rolls[0]) return
+        const attacker = d.attacker
+        const at = performance.now()
+        if (d.kind === 'attack' && d.defender) {
+          const miss = d.rolls[0].outcome === 'miss' || d.rolls[0].outcome === 'fumble'
+          blows.current.push({ from: attacker, to: d.defender, text: miss ? 'Miss' : String((d.damage ?? []).reduce((n, x) => n + x.total, 0)), miss, t0: at })
+        } else {
+          // A shove or an area spell: the same lunge and floating word for each creature it touched.
+          for (const [to, text] of Object.entries(d.blows ?? {})) blows.current.push({ from: attacker, to, text, miss: text === 'Holds' || text === 'Saved', t0: at })
+        }
         setBlowTick((n) => n + 1)
       }),
     [],
@@ -390,7 +421,7 @@ export function ArenaView({ state, arenaId, actingAs, mine, status, onEnd }: { s
   }, [aimedId, hover, actingAs])
   useEffect(() => {
     if (!note) return
-    const id = window.setTimeout(() => setNote(''), 4000)
+    const id = window.setTimeout(() => setNote(''), NOTE_MS)
     return () => window.clearTimeout(id)
   }, [note])
 
