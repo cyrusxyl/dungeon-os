@@ -12,11 +12,13 @@ Ids are the stage's actor ids: `goblin#1` in `attack` is `goblin#1` in `@enter`.
 ## Start
 
 ```bash
-uv run dnd-cli encounter start goblin:3 boss=bugbear
-uv run dnd-cli encounter start bandit:2 cassara-whitmore --pcs sireth
+uv run dnd-cli encounter start bandit:2
+uv run dnd-cli encounter start goblin:2 cassara-whitmore --pcs sireth
 ```
 
-- `goblin:3` makes `goblin#1`..`goblin#3` from the 5e API (HP, AC, actions, saves, XP). `boss=bugbear` gives one creature its own id. An id with a `world/npcs/<id>.json` file that has `hp` and `armor_class` joins as that NPC; its HP is written back at the end.
+- `bandit:2` makes `bandit#1` and `bandit#2` from the 5e API (HP, AC, actions, saves, XP). `boss=orc` gives one creature its own id. An id with a `world/npcs/<id>.json` file that has `hp` and `armor_class` joins as that NPC; its HP is written back at the end.
+- **Encounter budget & Level-1 tiers:** `session brief` prints the campaign difficulty (`Story`, `Normal`, `Hard`) and the party's XP budget; `encounter start` warns when adjusted XP exceeds Deadly. For a level-1 party, prefer **Tier 0** (intro / 1–2 PCs: `giant-rat` AC 12, `kobold` AC 12, `bandit` AC 12, `cultist` AC 12) or **Tier 1** (3–4 PCs: `skeleton` AC 13, `wolf` AC 13, `zombie` AC 8, `goblin` AC 15 — at most 1 goblin per PC). Avoid AC 16+, Multiattack, or CR 1+ (`bugbear`, `dire-wolf`, `ogre`) at level 1.
+- Healing potions cost a **bonus action** (5e 2024). Players can click **Retreat** on the board once clear of all standing foes (20 ft on Story, 30 ft on Normal/Hard); when they retreat, narrate the escape with a fair story cost.
 - The party joins by default (`--pcs a,b` to choose). The command rolls initiative for everyone and prints the order and each creature's AC, HP and resistances.
 - No API monster fits? `uv run dnd-cli search monsters --name <word>` for the index.
 - Reinforcements: `uv run dnd-cli encounter add wolf:2`.

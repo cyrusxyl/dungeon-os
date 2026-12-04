@@ -17,6 +17,7 @@ sys.path.insert(0, str(REPO))
 from core import difficulty as diff  # noqa: E402
 from core.files import read_json, write_json  # noqa: E402
 from dnd_cli import campaign as camp, character, creation, item as items, loot, sheet  # noqa: E402
+from dnd_cli.commands import session_cmd  # noqa: E402
 from dnd_cli.combat import encounters, resolve, tracker  # noqa: E402
 from dnd_cli.errors import RulesError  # noqa: E402
 from stage import arena, board, foes, hand  # noqa: E402
@@ -262,6 +263,20 @@ def test_foe_ai_and_retreat() -> None:
                       state["active_encounter"] is None and character.load(c, "aragorn").get("experience_points", 0) == xp_before and "[combat]" in out["prompt"])
 
 
+def test_session_brief_budget() -> None:
+    print("difficulty: session brief includes difficulty and encounter XP budget")
+    with tempfile.TemporaryDirectory() as tmp:
+        c = campaign(Path(tmp) / "brief")
+        set_difficulty(c, "Story")
+        for hero in ("aragorn", "legolas"):
+            sh = character.load(c, hero)
+            sh["level"] = 1
+            character.save(c, hero, sh)
+        text = session_cmd.brief(c)
+        check("brief prints Story difficulty and target band", "Difficulty: Story (target Easy–Medium)" in text, text[:300])
+        check("brief prints L1 2-PC encounter XP budget", "Easy 50, Medium 100, Hard 150, Deadly 200" in text, text[:300])
+
+
 def main() -> int:
     test_config_and_campaign()
     test_ac_hp_and_budget_warning()
@@ -269,6 +284,7 @@ def main() -> int:
     test_potions_and_loot()
     test_short_rest_floor()
     test_foe_ai_and_retreat()
+    test_session_brief_budget()
     print(f"\n{PASS} passed, {FAIL} failed")
     return 1 if FAIL else 0
 
