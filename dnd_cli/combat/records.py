@@ -52,7 +52,7 @@ def pc_record(sheet: dict, cid: str) -> dict:
     scores = sheet.get("ability_scores", {})
     mods = dice.mods(scores)
     return {
-        "id": cid, "kind": "pc", "name": sheet.get("name", cid), "ac": sheet.get("armor_class", 10),
+        "id": cid, "kind": "pc", "name": sheet.get("name", cid), "level": sheet.get("level", 1), "ac": sheet.get("armor_class", 10),
         "hp": sheet["hp"], "mods": mods,
         "saves": {a: sheet.get("saving_throws", {}).get(a, mods[a]) for a in ABILITIES},
         "skills": {s: sheet.get("skills", {}).get(s, mods[a]) for s, a in SKILLS.items()},

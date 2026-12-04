@@ -534,12 +534,12 @@ def create_parser():
 
     # Loot: the engine rolls, the DM decides (give an item with `character item add`)
     loot_sub = group(subparsers, "loot", "loot_command", "Treasure: roll coins and items by challenge rating")
-    p = loot_sub.add_parser("roll", help="roll --cr N [--kind individual|hoard] [--seed N] [--type beast]: the same seed gives the same list")
+    p = loot_sub.add_parser("roll", parents=[camp], help="roll --cr N [--kind individual|hoard] [--seed N] [--type beast]: the same seed gives the same list")
     p.add_argument("--cr", type=float, required=True)
     p.add_argument("--kind", choices=["individual", "hoard"], default="individual")
     p.add_argument("--seed", type=int, default=None)
     p.add_argument("--type", default="", help="creature type: a beast, an ooze or a plant carries nothing")
-    p.set_defaults(fn=bind(rules_cmd.execute_loot_roll, "cr", "kind", "seed", "type"))
+    p.set_defaults(fn=bind(rules_cmd.execute_loot_roll, "cr", "kind", "seed", "type", "campaign"))
 
     return parser
 

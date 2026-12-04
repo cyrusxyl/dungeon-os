@@ -9,7 +9,8 @@ from __future__ import annotations
 import json
 import re
 
-from dnd_cli import audit, character, effects, loot, sheet
+from core import difficulty as diff
+from dnd_cli import audit, campaign as camp, character, effects, loot, sheet
 from dnd_cli.combat import encounters, records, resolve, rolls, tracker, wounds
 from dnd_cli import item as items
 from dnd_cli.api import fetch as _api
@@ -198,12 +199,13 @@ def execute_rest(campaign, kind: str, who: list[str], spend: list[str]) -> int:
         names = tracker.party(campaign_dir, state) if not who or who == ["all"] else who
         dice_for = {n: int(k) for n, _, k in (s.partition(":") for s in spend)}
         lines = []
+        level = diff.for_campaign(campaign_dir)
         for name in names:
             data = character.load(campaign_dir, name)
             hd = data.setdefault("hit_dice", {"total": data["level"], "remaining": data["level"]})
             if "type" not in hd:  # the class's hit die, once
                 hd["type"] = f"d{_api('classes/' + data['class'].split()[0].lower()).get('hit_die', 8)}"
-            line = sheet.long_rest(data) if kind == "long" else sheet.short_rest(data, dice_for.get(name, 0))
+            line = sheet.long_rest(data) if kind == "long" else sheet.short_rest(data, dice_for.get(name, 0), difficulty=level)
             character.save(campaign_dir, name, data)
             lines.append(line)
         return lines
@@ -286,8 +288,14 @@ def execute_item_profile(args) -> int:
     return _edit_sheet(args.campaign, args.name, fn)
 
 
-def execute_loot_roll(cr: float, kind: str, seed: int | None, creature_type: str) -> int:
-    return _out(loot.lines(loot.roll(cr, kind, seed, creature_type)))
+def execute_loot_roll(cr: float, kind: str, seed: int | None, creature_type: str, campaign: str | None = None) -> int:
+    level = diff.DEFAULT
+    try:
+        cdir = camp.resolve_campaign_dir(campaign or camp.active_campaign_slug())
+        level = diff.for_campaign(cdir)
+    except (camp.CampaignError, OSError, ValueError, KeyError):
+        pass
+    return _out(loot.lines(loot.roll(cr, kind, seed, creature_type, difficulty=level)))
 
 
 def execute_gold(campaign, name: str, delta: str) -> int:

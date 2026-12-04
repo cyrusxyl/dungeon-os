@@ -244,11 +244,11 @@ def test_items() -> None:
         heal_to = by_id(ab["item:Potion of healing"]["targets"])
         check("a potion goes to the user or a friend next to them", heal_to["aragorn"]["ok"] and heal_to["legolas"]["ok"])
         lines = hand.act(c, state, a, "aragorn", "item:Potion of healing", target="legolas", rng=Fixed(3, 4))
-        check("a potion for a friend heals them with its dice and costs the action", "legolas heals 9" in lines[1] and tracker.turn_used(state, "aragorn")["action"])
+        check("a potion for a friend heals them with its dice and costs the bonus action", "legolas heals 9" in lines[1] and tracker.turn_used(state, "aragorn")["bonus"])
         check("the potion is used up one at a time", next(i for i in character.load(c, "aragorn")["inventory"] if i["name"] == "Potion of healing")["quantity"] == 1)
         state["active_encounter"]["resources"]["aragorn"] = {}
         far = raises(lambda: hand.act(c, state, a, "aragorn", "item:Potion of healing", target="goblin#1"))
-        check("a potion does not go to a foe, and a refusal costs nothing", far is not None and not tracker.turn_used(state, "aragorn")["action"]
+        check("a potion does not go to a foe, and a refusal costs nothing", far is not None and not tracker.turn_used(state, "aragorn")["bonus"]
               and next(i for i in character.load(c, "aragorn")["inventory"] if i["name"] == "Potion of healing")["quantity"] == 1)
         hand.act(c, state, a, "aragorn", "item:Potion of healing", target="aragorn", rng=Fixed(1, 1))
         check("the last potion leaves the sheet", not any(i["name"] == "Potion of healing" for i in character.load(c, "aragorn")["inventory"]) and character.load(c, "aragorn")["hp"]["current"] == 6)

@@ -7,6 +7,7 @@ import re
 from collections.abc import Sequence
 from pathlib import Path
 
+from core import difficulty as diff
 from core.files import read_json, write_json
 from dnd_cli.api import api_get
 from dnd_cli import character, dice
@@ -145,7 +146,26 @@ def start(campaign_dir: Path, state: dict, specs: list[str], pcs: list[str] | No
     lines = _join(campaign_dir, state, pcs, specs, rng, stage)
     enc["current_turn"] = enc["initiative_order"][0]["name"] if enc["initiative_order"] else None
     _initiative_feed(campaign_dir, state, enc)
-    return lines + [_teams_line(state, stage), _order_lines(enc), f"Round 1: {enc['current_turn']}'s turn."]
+    warn = _budget_warning(campaign_dir, state, pcs)
+    return lines + ([warn] if warn else []) + [_teams_line(state, stage), _order_lines(enc), f"Round 1: {enc['current_turn']}'s turn."]
+
+
+def _budget_warning(campaign_dir: Path, state: dict, pcs: list[str]) -> str | None:
+    """Warn the DM when the hostile monsters' adjusted XP exceeds the party's Deadly threshold."""
+    enc = state["active_encounter"]
+    hostiles = [r for cid, r in enc["monsters"].items() if hostile_to_party(state, cid)]
+    if not hostiles or not pcs:
+        return None
+    levels = [character.load(campaign_dir, p).get("level", 1) for p in pcs if character.character_path(campaign_dir, p).exists()]
+    if not levels:
+        return None
+    budget = diff.encounter_budget(levels)
+    raw_xp = sum(r.get("xp", 0) for r in hostiles)
+    adjusted = int(round(raw_xp * diff.count_multiplier(len(hostiles))))
+    if adjusted > budget["deadly"]:
+        return (f"Warning: adjusted encounter XP ({adjusted}) exceeds Deadly ({budget['deadly']}) "
+                f"for this party ({diff.for_campaign(campaign_dir)} difficulty; target {diff.rules(campaign_dir)['budget_band']}).")
+    return None
 
 
 def _teams_line(state: dict, stage: dict | None) -> str:
@@ -183,16 +203,29 @@ def _join(campaign_dir: Path, state: dict, pcs: list[str], specs: list[str], rng
     skipped: list[str] = []
     if fighters:  # `add` joins only what the DM names; the stage still gives their ids and sides
         entrants += _stage_fighters(campaign_dir, stage, set(enc["participants"]) | {r["id"] for r, _ in entrants}, skipped)
-    return _enroll(state, entrants, rng) + skipped
+    return _enroll(campaign_dir, state, entrants, rng) + skipped
 
 
-def _enroll(state: dict, entrants: list[tuple[dict, str | None]], rng) -> list[str]:
+def _scale_foe(campaign_dir: Path, rec: dict, team: str | None) -> None:
+    """Apply campaign difficulty AC and HP scaling to non-allied creatures."""
+    if rec["kind"] == "pc" or team == PARTY:
+        return
+    r = diff.rules(campaign_dir)
+    if r["ac_delta"]:
+        rec["ac"] = max(10, rec["ac"] + r["ac_delta"])
+    if r["hp_scale"] != 1.0:
+        scaled = max(1, round(rec["hp"]["max"] * r["hp_scale"]))
+        rec["hp"] = {"current": min(rec["hp"]["current"], scaled), "max": scaled}
+
+
+def _enroll(campaign_dir: Path, state: dict, entrants: list[tuple[dict, str | None]], rng) -> list[str]:
     """Put combatants in the encounter: initiative, team, and a line about each creature. `entrants`: (record, team or None)."""
     enc = state["active_encounter"]
     lines = []
     for rec, team in entrants:
         if rec["id"] in enc["participants"]:
             continue
+        _scale_foe(campaign_dir, rec, team)
         if team:
             enc.setdefault("teams", {})[rec["id"]] = team
         if rec["kind"] != "pc":
@@ -217,7 +250,7 @@ def provoke(campaign_dir: Path, state: dict, target: str, attacker: str, rng=Non
     lines: list[str] = []
     if target not in enc["participants"]:
         rec = stage_record(campaign_dir, target)
-        lines = _enroll(state, [(rec, NEUTRAL)], rng or random)
+        lines = _enroll(campaign_dir, state, [(rec, NEUTRAL)], rng or random)
         _initiative_feed(campaign_dir, state, enc)
     feud(state, attacker, target)
     return lines + [f"{target} is drawn into the fight against {attacker}'s side."]
