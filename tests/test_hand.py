@@ -8,6 +8,7 @@ Plain asserts so no test runner is needed. It reads the cached 5e API data under
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -36,6 +37,21 @@ def raises(fn) -> str | None:
     except board.BoardError as e:
         return str(e)
     return None
+
+
+LOG = Path(tempfile.mkdtemp(prefix="hand-log-")) / "events.ndjson"
+
+
+def listen() -> None:
+    """Send the rules' lines for the stage to a log this test reads (`staged` in test_rules takes the variable away again)."""
+    os.environ["DUNGEON_STAGE_LOG"] = str(LOG)
+
+
+def fed() -> list[str]:
+    """The feed lines the rules wrote since the last call."""
+    out = [e["text"] for e in map(json.loads, LOG.read_text().splitlines()) if e["type"] == "feed"] if LOG.exists() else []
+    LOG.write_text("")
+    return out
 
 
 def items_has(sheet: dict, name: str) -> bool:
@@ -102,6 +118,7 @@ def test_odds_with_gear() -> None:
 
 
 def test_spells() -> None:
+    listen()
     print("hand: spells")
     with tempfile.TemporaryDirectory() as tmp:
         c, state, a = setup(Path(tmp), at={"goblin#1": (5, 3), "goblin#2": (6, 3), "boss": (10, 6)})
@@ -120,12 +137,16 @@ def test_spells() -> None:
         lines = hand.act(c, state, a, "aragorn", "spell:fireball", aim=(6, 3), rng=Fixed(10, 3, 3, 3, 3, 3, 3, 3, 3, 12, 12))
         check("a fireball is cast: it uses the action and a level 3 slot, and the creatures save", tracker.turn_used(state, "aragorn")["action"]
               and character.load(c, "aragorn")["spellcasting"]["spell_slots"]["3"]["remaining"] == 0 and sum("save" in ln for ln in lines) >= 2)
+        told = fed()
+        check("the feed says who used the area spell, on whom, and how many saved", any(t.startswith("Aragorn uses Fireball on ") and " saved." in t for t in told), str(told))
         check("with the action used it is off", by_id(hand.listing(c, state, a, "aragorn"))["spell:fireball"]["why"] == "The action is used.")
         state["active_encounter"]["resources"]["aragorn"] = {}
         msg = raises(lambda: hand.act(c, state, a, "aragorn", "spell:fireball", aim=(6, 3)))
         check("a spell with no slot is refused, and costs nothing", msg == "No spell slot left." and not tracker.turn_used(state, "aragorn")["action"])
         msg = raises(lambda: hand.act(c, state, a, "aragorn", "spell:fire-bolt", target="boss", rng=Fixed(15, 6)))
         check("a cantrip attack on a creature in sight works and spends the action", msg is None and tracker.turn_used(state, "aragorn")["action"])
+        told = fed()
+        check("the feed says who casts what at whom", any(t.startswith("Aragorn casts Fire Bolt at ") for t in told), str(told))
         state["active_encounter"]["resources"]["aragorn"] = {}
         check("a spell attack needs a target, an area needs an aim", "target" in (raises(lambda: hand.act(c, state, a, "aragorn", "spell:fire-bolt")) or "")
               and "aim" in (raises(lambda: hand.act(c, state, a, "aragorn", "spell:burning-hands")) or ""))
@@ -151,6 +172,7 @@ def test_spells() -> None:
 
 
 def test_actions() -> None:
+    listen()
     print("hand: shove, hide and the stances")
     with tempfile.TemporaryDirectory() as tmp:
         c, state, a = setup(Path(tmp), at={"goblin#1": (3, 3), "goblin#2": (9, 5)})
@@ -185,9 +207,12 @@ def test_actions() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         c, state, a = setup(Path(tmp), at={"goblin#1": (8, 3), "goblin#2": (9, 5)})
         state["active_encounter"]["current_turn"] = "legolas"
+        listen()
         lines = hand.act(c, state, a, "legolas", "hide", rng=Fixed(20))
         check("hide: stealth against the best passive Perception; a success is hidden", tracker.has_condition(state, "legolas", "hidden") and tracker.turn_used(state, "legolas")["action"], str(lines))
         check("the DC and the roll stay on the stage: the lines say only what the story needs", lines == ["Legolas slips out of sight."])
+        told = fed()
+        check("the feed carries the hide result", "Legolas slips out of sight." in told, str(told))
         state["active_encounter"]["resources"]["legolas"] = {}
         encounters.condition(state, "legolas", "remove", "hidden")
         hand.act(c, state, a, "legolas", "hide", rng=Fixed(1))

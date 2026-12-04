@@ -1528,6 +1528,7 @@ def create_app(
             lines = await run_in_threadpool(with_rules, stage, end_and_skip)
         except RulesError as e:
             return error(str(e), 400)
+        await stage.feed(*(ln for ln in lines if not ln.startswith("Round ")))  # a condition that ends, a turn skipped; the turn bar shows whose turn it is
         state = tracker.load_state(stage.campaign_dir)
         now = state["active_encounter"]["current_turn"]
         name = stage.char_name(who)

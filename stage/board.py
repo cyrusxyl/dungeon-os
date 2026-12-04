@@ -860,6 +860,8 @@ def use_zone(campaign_dir: Path, state: dict, a: dict, cid: str, ab: dict, aim, 
                         half=ab["save"]["success"] == "half", rng=rng, cover=area_cover(a, cid, ab, aim, targets)) if targets else []
     names = ", ".join(records.combatant(campaign_dir, state, t)["name"] for t in targets) or "no one"
     note(a, f"{rec['name']} used {ab['name']} on {names}")
+    saved = sum(" save: " in ln and "— success" in ln for ln in lines)
+    rolls.stage_feed(f"{rec['name']} uses {ab['name']} on {names}" + (f": {saved} of {len(targets)} saved." if targets else "."))
     return [f"{cid} uses {ab['name']}: {len(targets)} in the area."] + lines
 
 
@@ -876,6 +878,7 @@ def use_spell_attack(campaign_dir: Path, state: dict, a: dict, cid: str, ab: dic
     lines = resolve.attack(campaign_dir, state, cid, weapon, target, rng=rng, cost=None, damage_expr=expr, damage_type=dtype,
                           bonus=ab.get("to_hit", 0), cover=arena.COVER_BONUS[check["cover"]], dis=check["dis"])
     note(a, brief(campaign_dir, state, a, [ln.replace(f" {weapon} ", f" {ab['name']} ", 1) for ln in lines], cid, ab["name"], target))
+    rolls.stage_feed(f"{rec['name']} casts {ab['name']} at {records.combatant(campaign_dir, state, target)['name']}.")
     return pulled + [f"{cid} casts {ab['name']}."] + lines
 
 
@@ -941,7 +944,9 @@ def hide(campaign_dir: Path, state: dict, a: dict, cid: str, rng=None) -> list[s
     if "— success" in done:
         encounters.condition(state, cid, "add", "hidden")
     name = records.combatant(campaign_dir, state, cid)["name"]
-    return [f"{name} slips out of sight." if "— success" in done else f"{name} tries to hide, and is noticed."]  # the DC and the roll stay on the stage
+    line = f"{name} slips out of sight." if "— success" in done else f"{name} tries to hide, and is noticed."  # the DC and the roll stay on the stage
+    rolls.stage_feed(line)
+    return [line]
 
 
 def retreat_tiles(campaign_dir: Path) -> int:
