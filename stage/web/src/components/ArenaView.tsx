@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/8bit/button'
 import { Hand } from '@/components/Hand'
 import { CombatStatus } from '@/components/Status'
 import { WalkPad } from '@/components/WalkPad'
-import type { Ability, ArenaUnit, ArenaView as View, Cell, Preview } from '@/lib/arena'
+import { holdUnits, type Ability, type ArenaUnit, type ArenaView as View, type Cell, type Preview } from '@/lib/arena'
 import { useHand, useSkin } from '@/lib/hand'
 import { onRollDone, useHeld, useRolling } from '@/lib/rolling'
 import { buildBase, byDepth, diamond, facing, frameAt, geometry, groundCentre, pick as pickCell, roomCentre, S, unitDepth, type Base, type Facing, type Geometry, type Style } from '@/lib/iso'
@@ -272,15 +272,9 @@ export function ArenaView({ state, arenaId, actingAs, mine, status, onEnd }: { s
   const box = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const fresh = useJson<View>(`/api/arena/${encodeURIComponent(arenaId)}`, state.versions?.[`arena:${arenaId}`] ?? 0)
-  // The roll window shows the dice first: HP and who is down stay as they were until it closes.
+  // The roll window shows the dice first: cells, HP and who is down stay as they were until it closes (an opportunity attack comes before the walk).
   const before = useHeld(fresh, useRolling(state.rolls))
-  const view = useMemo(
-    () =>
-      fresh && before && before !== fresh
-        ? { ...fresh, units: fresh.units.map((u) => { const b = before.units.find((x) => x.id === u.id); return b ? { ...u, hp: b.hp, health: b.health, down: b.down } : u }) }
-        : fresh,
-    [fresh, before],
-  )
+  const view = useMemo(() => holdUnits(fresh, before), [fresh, before])
   const g = geometry(view?.w ?? 16, view?.h ?? 10)
   const fit = useFitScale(box, g.width, g.height)
   const scale = Math.max(fit, MIN_SCALE) // a small screen scrolls the board a little rather than shrinking it to nothing

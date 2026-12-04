@@ -120,7 +120,11 @@ def main() -> int:
                 strip = await page.eval("""(() => { const e = [...document.querySelectorAll('[role=status]')].find(x => x.textContent.includes('Longsword')); const b = document.querySelector('canvas[aria-label^="The board"]').getBoundingClientRect(); const r = e && e.getBoundingClientRect(); return {inStrip: Boolean(e), top: r && r.top, boardBottom: b.bottom, boardTop: b.top} })()""")
                 check("the roll window sits under the board, not over it", strip["inStrip"] and strip["top"] >= strip["boardTop"] + 50, str(strip))
                 check("the board keeps its size while a roll plays", abs(await page.eval(board_h) - h0) < 2, f"{h0} -> {await page.eval(board_h)}")
-                await asyncio.sleep(5)
+                for _ in range(40):  # the walk waits for the roll window, so wait for it to close
+                    await asyncio.sleep(0.5)
+                    if not await page.eval("[...document.querySelectorAll('[role=status]')].some(x => x.textContent.includes('Longsword'))"):
+                        break
+                await asyncio.sleep(0.5)
                 await page.shot("phone-roll-done")
                 feet = lambda: page.eval("(document.body.innerText.match(/(\\d+) ft left/) || [])[1] || ''")
                 before = await feet()

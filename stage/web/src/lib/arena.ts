@@ -91,3 +91,15 @@ export interface Preview {
   /** The cell this preview was asked for (set by the browser). */
   at?: Cell
 }
+
+/** `fresh`, but with the cells and vitals of `before`: while a roll plays, nobody has moved or been hurt yet. The turn is not held. */
+export function holdUnits<T extends ArenaView | null | undefined>(fresh: T, before: T): T {
+  if (!fresh || !before || before === fresh) return fresh
+  return {
+    ...fresh,
+    units: fresh.units.map((u) => {
+      const b = before.units.find((x) => x.id === u.id)
+      return b ? { ...u, x: b.x, y: b.y, hp: b.hp, health: b.health, down: b.down } : u
+    }),
+  } as T
+}
