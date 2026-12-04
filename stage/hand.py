@@ -98,7 +98,7 @@ def listing(campaign_dir: Path, state: dict, a: dict, cid: str) -> list[dict]:
 
     for entry in board.attack_rolls(rec):
         why = "The action is used." if turn["action"] else None
-        reach = f"Reach {entry['reach_ft']} ft" if entry.get("reach_ft") else f"Range {entry['range_ft']} ft"
+        reach = f"Reach {entry['reach_ft']} ft" if entry.get("reach_ft") else f"Range {entry['range_ft']} ft" if entry.get("range_ft") else ""
         add({"id": f"attack:{entry['name']}", "name": entry["name"], "cost": "action", "kind": "attack", "entry": entry,
              "text": reach, "stat": f"+{entry['bonus']} · " + " + ".join(e for e, _ in entry["damage"])}, why)
     for ab in _spell_abilities(campaign_dir, sheet):
