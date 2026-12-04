@@ -189,6 +189,16 @@ async def note_scenario(page: Page) -> None:
     check("the reason is still shown six seconds later (it was gone after four)", "The action is used" in note, note)
 
 
+async def feed_scenario(page: Page, c: Path) -> None:
+    print("the newest line of the feed is whole")
+    text = "Aragorn shoves Guard: 3 against 11. Nowhere to go, so the Guard is knocked prone and cannot stand again until it spends half of its movement"
+    beat.append(c, [{"type": "feed", "text": text}])
+    await asyncio.sleep(1)
+    await page.shot("feed-wrap")
+    cut = await page.eval("(() => { const li = [...document.querySelectorAll('[aria-label=\"What just happened\"] li')].at(-1); return li ? [li.textContent, li.scrollWidth > li.clientWidth, li.getBoundingClientRect().height] : null })()")
+    check("the newest line shows all its words, on more than one line", cut and cut[0] == text and not cut[1] and cut[2] > 24, str(cut))
+
+
 async def seat_mode_scenario(page: Page) -> None:
     print("a seat chooses what the stage does when nobody plays it")
     pick = """(() => { const s = document.querySelector('select[aria-label="When nobody plays you"]'); if (!s) return null;
@@ -246,6 +256,7 @@ def main() -> int:
                 await asyncio.sleep(1.2)
                 await scenarios(page, c, arena_id)
                 await thrown_scenario(page, c, arena_id)
+                await feed_scenario(page, c)
                 await note_scenario(page)
                 await xp_scenario(page, c)
                 await seat_mode_scenario(page)
