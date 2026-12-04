@@ -5,6 +5,7 @@ from __future__ import annotations
 import random
 from pathlib import Path
 
+from core import difficulty as diff
 from dnd_cli import character, dice, effects
 from dnd_cli.errors import RulesError
 from dnd_cli.combat.encounters import advance_to, condition
@@ -84,6 +85,10 @@ def attack(campaign_dir: Path, state: dict, attacker: str, weapon: str, target: 
     fumble = kept == 1
     hit = kept == 20 or (not fumble and to_hit >= t_rec["ac"])
     crit = hit and kept >= wfx["crit"]  # a natural 20 always hits; a lower crit range (Keen) crits only when it hits
+    if crit and a_rec["kind"] != "pc":
+        mode = diff.rules(campaign_dir)["enemy_crits"]
+        if mode == "off" or (mode == "no_l1" and t_rec["kind"] == "pc" and t_rec.get("level", 1) == 1):
+            crit = False
     entry["outcome"] = "crit" if crit else "fumble" if fumble else "hit" if hit else "miss"
     groups = d20_groups(r["faces"], kept) + [{"die": b["die"], "faces": b["faces"]} for b in r["bonus"]]
     # A monster's AC stays behind the screen; the AC of a player character is on their sheet.

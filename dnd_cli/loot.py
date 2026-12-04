@@ -12,6 +12,7 @@ import re
 from functools import cache
 from pathlib import Path
 
+from core import difficulty as diff
 from dnd_cli import dice
 from dnd_cli.errors import RulesError
 
@@ -111,7 +112,8 @@ def tier(cr: float) -> dict:
     return next(t for t in table()["tiers"] if cr <= t["max_cr"])
 
 
-def roll(cr: float, kind: str = "individual", seed: int | None = None, creature_type: str = "") -> dict:
+def roll(cr: float, kind: str = "individual", seed: int | None = None, creature_type: str = "",
+         difficulty: str | None = None) -> dict:
     """{"seed", "coins": {"gp": 12}, "items": [{"name", "rarity"}], "note"}. A legendary item has no name: the DM writes it.
     A gear item also has "type", "perks", "effects" (presets) and "rulings" (perks the DM must rule)."""
     if kind not in KINDS:
@@ -135,6 +137,10 @@ def roll(cr: float, kind: str = "individual", seed: int | None = None, creature_
                 continue
             pool = table()["items"].get(rarity)
             out["items"].append({"name": rng.choice(pool) if pool else None, "rarity": rarity})
+    if difficulty is not None:
+        chance = diff.rules(difficulty)["potion_drop"].get(kind, 0.0)
+        if chance and rng.random() < chance:
+            out["items"].append({"name": "Potion of healing", "rarity": "common"})
     return out
 
 

@@ -55,6 +55,7 @@ from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
+from core import difficulty as diff
 from core.ids import ID_RE
 from dnd_cli import actions, character, creation, effects, resources, saves, sheet as sheets
 from dnd_cli.combat import encounters, records, resolve, rolls, tracker
@@ -546,7 +547,8 @@ def with_board(stage: Stage, fn, keep=None):
         arena_id, a = board.running(stage.campaign_dir, state)
         out = fn(state, a)
         if keep is None or keep(out):
-            board.refresh_intents(stage.campaign_dir, state, a)
+            if state.get("active_encounter"):
+                board.refresh_intents(stage.campaign_dir, state, a)
             arena.save(stage.campaign_dir, arena_id, a)
         return arena_id, out
     return with_rules(stage, go, keep=keep and (lambda result: keep(result[1])))
@@ -851,7 +853,8 @@ def _menu(table: Table) -> dict:
 
     settings = load_settings()
     campaigns = [
-        {"slug": slug, "name": name, "in_progress": campaign_in_progress(camp.CAMPAIGNS_DIR / slug),
+        {"slug": slug, "name": name, "difficulty": diff.for_campaign(camp.CAMPAIGNS_DIR / slug),
+         "in_progress": campaign_in_progress(camp.CAMPAIGNS_DIR / slug),
          "can_continue": can_continue(slug, settings), "last_played": _last_played(camp.CAMPAIGNS_DIR / slug)}
         for slug, name in list_campaigns()
     ]
@@ -1092,7 +1095,8 @@ def create_app(
         try:
             if body.get("new_name"):
                 slug = create_campaign(str(body["new_name"]), str(body.get("pitch") or ""),
-                                       str(body.get("party") or "create"))
+                                       str(body.get("party") or "create"),
+                                       str(body.get("difficulty") or diff.DEFAULT))
             else:
                 slug = str(body.get("campaign", ""))
             campaign = resolve_campaign_dir(slug)
@@ -1447,7 +1451,10 @@ def create_app(
             return JSONResponse({"error": str(e), "confirm": True}, status_code=409)  # the browser asks the player, then sends it again with `confirm`
         except (RulesError, character.CharacterError) as e:
             return error(str(e), 400)
+        prompt = out.pop("prompt", None) if isinstance(out, dict) else None
         await stage._local_event({"type": "arena_updated", "arena": arena_id})
+        if prompt:
+            await stage.submit(prompt)
         return JSONResponse(out)
 
     async def api_combat_settings(request: Request):
@@ -1765,7 +1772,10 @@ def create_app(
 
     async def api_arena_act(request: Request):
         def go(stage, st, a, who, body):
-            return {"lines": hand.act(stage.campaign_dir, st, a, who, str(body.get("ability")), body.get("target"), body.get("aim"),
+            ability = str(body.get("ability"))
+            if ability == "retreat":
+                return board.retreat(stage.campaign_dir, st, a, who)
+            return {"lines": hand.act(stage.campaign_dir, st, a, who, ability, body.get("target"), body.get("aim"),
                                       amount=as_amount(body.get("amount")), confirm=bool(body.get("confirm")))}
         return await board_call(request, go)
 

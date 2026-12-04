@@ -15,7 +15,11 @@
       "examples": [["Player's Handbook"]]
     },
     "tone": {"type": "string", "examples": ["Heroic", "Dark", "Funny", "Scary"]},
-    "difficulty": {"type": "string"},
+    "difficulty": {
+      "type": "string",
+      "enum": ["Story", "Normal", "Hard"],
+      "default": "Normal"
+    },
     "planned_length_sessions": {
       "type": "object",
       "description": "Checklist 1.4: a first campaign must have 6 to 10 sessions.",

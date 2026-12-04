@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import random
 
+from core import difficulty as diff
 from dnd_cli import dice, item as items, resources
 from dnd_cli.combat.records import ABILITIES, SKILLS, ability, level_for_xp
 from dnd_cli.errors import RulesError
@@ -109,7 +110,7 @@ def long_rest(sheet: dict) -> str:
             + (", spell slots full" if slots else ""))
 
 
-def short_rest(sheet: dict, spend: int, rng=None) -> str:
+def short_rest(sheet: dict, spend: int, rng=None, difficulty: str = diff.DEFAULT) -> str:
     rng = rng or random
     hd = sheet.setdefault("hit_dice", {"total": sheet["level"], "remaining": sheet["level"]})
     spend = min(spend, hd.get("remaining", 0))
@@ -118,10 +119,25 @@ def short_rest(sheet: dict, spend: int, rng=None) -> str:
     hp = sheet["hp"]
     hp["current"] = min(hp["max"], hp["current"] + healed)
     hd["remaining"] = hd.get("remaining", 0) - spend
+    note = ""
+    level_name = diff.normalize(difficulty)
+    floor = diff.rules(level_name)["short_rest_floor"]
+    if floor:
+        target = max(1, int(hp["max"] * floor))
+        if hp["current"] < target:
+            extra = target - hp["current"]
+            hp["current"] = target
+            healed += extra
+            note = " (Story rest floor)"
+    elif level_name == "Normal" and spend == 0 and sheet.get("level", 1) == 1 and hd.get("remaining", 0) == 0 and hp["current"] < hp["max"]:
+        extra = min(hp["max"] - hp["current"], max(1, die // 2 + con))
+        hp["current"] += extra
+        healed += extra
+        note = " (level-1 breather)"
     if healed:
         sheet["death_saves"] = {"successes": 0, "failures": 0}
     resources.rest(sheet, "short")
-    return (f"{sheet['name']}: spends {spend} hit dice (d{die}{dice.signed(con)} each), heals {healed}: "
+    return (f"{sheet['name']}: spends {spend} hit dice (d{die}{dice.signed(con)} each), heals {healed}{note}: "
             f"HP {hp['current']}/{hp['max']}, hit dice {hd['remaining']}/{hd.get('total', sheet['level'])}")
 
 

@@ -8,9 +8,18 @@ import { write } from '@/lib/local'
 import type { SceneRoom } from '@/lib/scene'
 import { postJson, useJson } from '@/lib/stage'
 
+type Difficulty = 'Story' | 'Normal' | 'Hard'
+
+const DIFFICULTIES: readonly { value: Difficulty; hint: string }[] = [
+  { value: 'Story', hint: 'Story — softer foes (-2 AC, 3/4 HP, no crits), 3 potions, 20 ft retreat' },
+  { value: 'Normal', hint: 'Normal — fair 5e (no L1 enemy crits, lighter AI), 2 potions, 30 ft retreat' },
+  { value: 'Hard', hint: 'Hard — RAW 5e + ruthless AI, 1 potion, 30 ft retreat' },
+]
+
 interface Campaign {
   slug: string
   name: string
+  difficulty?: Difficulty
   in_progress: boolean
   can_continue: boolean // the DM's last conversation can be picked up again
   last_played: number // unix time; the list comes newest first
@@ -55,6 +64,7 @@ export function Menu({ data, onStarted, onChanged }: { data: MenuData; onStarted
   const [error, setError] = useState('')
   const [newName, setNewName] = useState('')
   const [pitch, setPitch] = useState('')
+  const [difficulty, setDifficulty] = useState<Difficulty>('Normal')
   const [party, setParty] = useState<'create' | 'premade'>('create')
   const [play, setPlay] = useState<'here' | 'phones'>('here')
   const [picked, setPicked] = useState<Campaign | null>(null)
@@ -64,7 +74,7 @@ export function Menu({ data, onStarted, onChanged }: { data: MenuData; onStarted
   useEffect(() => setError(''), [panel])
 
   const start = async (
-    body: { campaign?: string; dm?: 'continue' | 'fresh'; save?: string; new_name?: string; pitch?: string; party?: string; play?: 'here' | 'phones' },
+    body: { campaign?: string; dm?: 'continue' | 'fresh'; save?: string; new_name?: string; pitch?: string; party?: string; difficulty?: Difficulty; play?: 'here' | 'phones' },
     url = '/api/game/start',
   ) => {
     setBusy(true)
@@ -97,7 +107,7 @@ export function Menu({ data, onStarted, onChanged }: { data: MenuData; onStarted
   // The screen that starts a game says what it is: a place to play, or the shared table that phones join.
   const begin = () => {
     write('dungeon-view', play === 'phones' ? 'table' : 'player')
-    start({ new_name: newName.trim(), pitch: pitch.trim(), party, play })
+    start({ new_name: newName.trim(), pitch: pitch.trim(), party, difficulty, play })
   }
 
   const needsPitch = party === 'premade' && !pitch.trim()
@@ -111,7 +121,7 @@ export function Menu({ data, onStarted, onChanged }: { data: MenuData; onStarted
       )}
       <div className="absolute inset-0 bg-gradient-to-b from-[var(--ink)]/40 via-transparent to-[var(--ink)]/90" aria-hidden="true" />
 
-      <main className="relative flex w-full max-w-md flex-col items-center gap-8 border-4 border-[var(--gold)] bg-[var(--panel)]/95 p-6 sm:p-8">
+      <main className="relative flex max-h-full w-full max-w-md flex-col items-center gap-6 overflow-y-auto border-4 border-[var(--gold)] bg-[var(--panel)]/95 p-6 sm:p-8">
         <header className="flex flex-col items-center gap-3 text-center">
           <h1 className="pixel-font text-xl leading-relaxed text-[var(--gold)] sm:text-2xl">DungeonOS</h1>
           <p className="text-lg text-[var(--dim)]">An AI dungeon master at a pixel table</p>
@@ -154,9 +164,14 @@ export function Menu({ data, onStarted, onChanged }: { data: MenuData; onStarted
               {data.campaigns.map((c) => (
                 <li key={c.slug}>
                   <Button variant="outline" disabled={busy} onClick={() => pick(c)} className="w-full justify-between text-[10px]">
-                    <span>{c.name}</span>
-                    <span className="text-[var(--dim)]">
-                      {c.in_progress ? new Date(c.last_played * 1000).toLocaleDateString([], { dateStyle: 'short' }) : 'new'}
+                    <span className="truncate">{c.name}</span>
+                    <span className="flex shrink-0 items-center gap-2">
+                      <span className="border border-[var(--border)] px-1.5 py-0.5 text-[9px] text-[var(--gold)]">
+                        {c.difficulty ?? 'Normal'}
+                      </span>
+                      <span className="text-[var(--dim)]">
+                        {c.in_progress ? new Date(c.last_played * 1000).toLocaleDateString([], { dateStyle: 'short' }) : 'new'}
+                      </span>
                     </span>
                   </Button>
                 </li>
@@ -166,7 +181,7 @@ export function Menu({ data, onStarted, onChanged }: { data: MenuData; onStarted
         )}
 
         {panel === 'campaign' && picked && (
-          <Panel title={picked.name} onBack={() => setPanel('load')}>
+          <Panel title={`${picked.name} · ${picked.difficulty ?? 'Normal'}`} onBack={() => setPanel('load')}>
             <div className="flex flex-col gap-3">
               {picked.can_continue && (
                 <Button disabled={busy} onClick={() => start({ campaign: picked.slug, dm: 'continue' })} className="text-[10px]">
@@ -254,6 +269,28 @@ export function Menu({ data, onStarted, onChanged }: { data: MenuData; onStarted
                 placeholder="An epilogue for my Baldur's Gate 3 party: Astarion, Shadowheart, Karlach…"
                 className="w-full border-4 border-[var(--border)] bg-[var(--ink)] p-2 text-lg text-[var(--parchment)] focus:border-[var(--gold)] focus:outline-none"
               />
+              <fieldset className="flex flex-col gap-2">
+                <legend className="mb-2 text-lg">Difficulty</legend>
+                <div className="flex gap-2" role="radiogroup" aria-label="Difficulty">
+                  {DIFFICULTIES.map((d) => (
+                    <button
+                      key={d.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={difficulty === d.value}
+                      onClick={() => setDifficulty(d.value)}
+                      className={`pixel-font flex-1 border-4 px-2 py-2 text-[10px] ${
+                        difficulty === d.value
+                          ? 'border-[var(--gold)] bg-[var(--gold)]/15 text-[var(--gold)]'
+                          : 'border-[var(--border)] bg-[var(--ink)] text-[var(--dim)] hover:text-[var(--parchment)]'
+                      }`}
+                    >
+                      {d.value}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-sm text-[var(--dim)]">{DIFFICULTIES.find((d) => d.value === difficulty)?.hint}</p>
+              </fieldset>
               <fieldset className="flex flex-col gap-2">
                 <legend className="mb-2 text-lg">Who makes the party</legend>
                 {([['create', 'I make my characters'], ['premade', 'The DM makes them from the pitch']] as const).map(([v, label]) => (

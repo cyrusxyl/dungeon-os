@@ -14,6 +14,7 @@ import math
 import random
 from pathlib import Path
 
+from core import difficulty as diff
 from dnd_cli import abilities, dice
 from dnd_cli.combat import encounters, records, tracker
 from stage import arena, board
@@ -164,12 +165,25 @@ def zone_options(ctx: Ctx, p, weights: dict):
                 yield gain + kill, {"kind": "zone", "ability": ab["id"], "aim": list(aim), "info": f"{heroes} target" + ("s" if heroes != 1 else "")}
 
 
+def _weights(campaign_dir: Path, a: dict, rec: dict, style: str | None = None) -> dict:
+    """Style weights from arena.json, adjusted by the campaign's difficulty setting."""
+    w = dict(arena.arena_data()["styles"][style or style_of(a, rec)])
+    r = diff.rules(campaign_dir)
+    if r["ai_kill"] is not None:
+        w["kill"] = r["ai_kill"]
+    if r["ai_weak"] is not None:
+        w["weak"] = r["ai_weak"]
+    if r["ai_flee_below"] is not None:
+        w["flee_below"] = max(w.get("flee_below", 0.0), r["ai_flee_below"])
+    return w
+
+
 def plan(campaign_dir: Path, state: dict, a: dict, cid: str, style: str | None = None) -> dict | None:
     """The best play for a creature, as {"p", "steps", "kind", ...}: walk to p, then do the option. None: nothing worth doing."""
     ctx = Ctx(campaign_dir, state, a, cid)
     if not ctx.targets:
         return None
-    weights = arena.arena_data()["styles"][style or style_of(a, ctx.rec)]
+    weights = _weights(campaign_dir, a, ctx.rec, style)
     dist, _ = board.reachable(campaign_dir, state, a, cid)
     if tracker.turn_used(state, cid)["action"]:
         return None
@@ -196,7 +210,7 @@ def describe(campaign_dir: Path, state: dict, a: dict, cid: str) -> dict:
     rec = records.combatant(campaign_dir, state, cid)
     if a["control"].get(cid) == "dm":
         return {"kind": "dm", "text": "DM decides"}
-    weights = arena.arena_data()["styles"][style_of(a, rec)]
+    weights = _weights(campaign_dir, a, rec)
     if (limit := weights.get("flee_below")) and rec["hp"]["current"] <= rec["hp"]["max"] * limit:
         return {"kind": "flee", "text": "Flees"}
     pl = plan(campaign_dir, state, a, cid) or approach_plan(campaign_dir, state, a, cid)
@@ -239,7 +253,7 @@ def play_foe(campaign_dir: Path, state: dict, a: dict, cid: str, rng=None) -> di
     """The stage plays one creature's turn. Returns {"lines", "pending"}; `pending` is True when a hero is asked for a reaction
     attack and the turn waits for the answer (the stage plays on from where the creature stands)."""
     rec = records.combatant(campaign_dir, state, cid)
-    weights = arena.arena_data()["styles"][style_of(a, rec)]
+    weights = _weights(campaign_dir, a, rec)
     lines = []
     if not board.resources(state, cid).get("recharged"):  # once at the start of the turn, not again after a reaction question
         board.resources(state, cid)["recharged"] = True

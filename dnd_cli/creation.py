@@ -19,6 +19,7 @@ from dnd_cli import item as items
 from dnd_cli.combat.records import ABILITIES, SKILLS, ability
 from dnd_cli.combat.tracker import load_state, save_state
 from dnd_cli.errors import RulesError
+from core import difficulty as diff
 from core.files import read_json, write_json
 
 
@@ -239,6 +240,9 @@ def create(campaign_dir: Path, fetch, char_id: str, player_name: str | None = No
     if character.character_path(campaign_dir, char_id).exists():
         raise RulesError(f"characters/{char_id}.json already exists. Pick another id.")
     data = build(fetch, **choices)
+    potions = diff.rules(campaign_dir)["starting_potions"]
+    if potions:
+        items.add(data, "Potion of Healing", potions)
     (campaign_dir / "characters").mkdir(exist_ok=True)
     character.save(campaign_dir, char_id, data)
     register(campaign_dir, char_id, choices["player"], player_name)

@@ -102,6 +102,8 @@ def from_spell(data: dict, slot: int | None = None, caster_level: int = 1, dc: i
     """A damage spell as an ability, or None when the stage cannot run it (a buff, a utility spell, a long cast)."""
     cost = COSTS.get(data.get("casting_time", ""))
     dmg = data.get("damage") or {}
+    if isinstance(dmg, list):
+        dmg = dmg[0] if dmg else {}
     table = dmg.get("damage_at_slot_level") or dmg.get("damage_at_character_level")
     if cost is None or not table:
         return None

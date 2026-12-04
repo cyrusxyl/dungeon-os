@@ -6,6 +6,7 @@ from pathlib import Path
 from dnd_cli import audit, world
 from dnd_cli.commands.show_cmd import run_stage
 from dnd_cli.errors import RulesError
+from core import difficulty as diff
 from core.files import read_json, write_json
 
 LOG_TAIL_WORDS = 1200
@@ -43,7 +44,20 @@ def brief(campaign_dir: Path, fetch=None) -> str:
     """Campaign state, party, players, canon, story bible and the recent session log."""
     state = read_json(campaign_dir / "state.json") or {}
     shown = {k: v for k, v in state.items() if k != "active_encounter"}
-    out = [f"# Session brief: {campaign_dir.name}", "", "## State (state.json)",
+    sheets = sorted((campaign_dir / "characters").glob("*.json"))
+    level_name = diff.for_campaign(campaign_dir)
+    rules = diff.rules(level_name)
+    levels = [int((read_json(p) or {}).get("level", 1)) for p in sheets]
+    if levels:
+        b = diff.encounter_budget(levels)
+        budget_line = (f"Difficulty: {level_name} (target {rules['budget_band']}). "
+                       f"Party: {len(levels)} PC(s), avg L{round(sum(levels) / len(levels))} — "
+                       f"Encounter XP budget: Easy {b['easy']}, Medium {b['medium']}, Hard {b['hard']}, Deadly {b['deadly']}.")
+    else:
+        budget_line = f"Difficulty: {level_name} (target {rules['budget_band']})."
+
+    out = [f"# Session brief: {campaign_dir.name}", "", "## Difficulty & Encounter Budget", budget_line,
+           "", "## State (state.json)",
            json.dumps(shown, separators=(",", ":"))]
     if (state.get("active_encounter") or {}).get("type") == "combat":
         from dnd_cli.combat import encounters
@@ -52,7 +66,6 @@ def brief(campaign_dir: Path, fetch=None) -> str:
         out += ["", "## Combat in progress (uv run dnd-cli encounter status)"] + encounters.status(campaign_dir, state)
 
     out += ["", "## Party (characters/*.json; full sheet: uv run dnd-cli character show <id>)"]
-    sheets = sorted((campaign_dir / "characters").glob("*.json"))
     if not sheets:
         out.append("(no characters yet)")
     for p in sheets:
