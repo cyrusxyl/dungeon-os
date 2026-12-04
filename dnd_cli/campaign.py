@@ -6,6 +6,8 @@ import shutil
 from datetime import date
 from pathlib import Path
 
+from core import difficulty as diff
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 GAME_DIR = REPO_ROOT / "game"
 CAMPAIGNS_DIR = GAME_DIR / "campaigns"
@@ -107,7 +109,7 @@ def delete_campaign(slug: str) -> None:
         pass
 
 
-def create_campaign(name: str, pitch: str = "", party: str = "create") -> str:
+def create_campaign(name: str, pitch: str = "", party: str = "create", difficulty: str = diff.DEFAULT) -> str:
     """Scaffold a new campaign directory from the template. Returns its slug.
 
     `pitch` is the player's free text; `party` says who makes the characters:
@@ -118,6 +120,10 @@ def create_campaign(name: str, pitch: str = "", party: str = "create") -> str:
         raise CampaignError("party is 'create' or 'premade'.")
     if party == "premade" and not pitch:
         raise CampaignError("The DM needs a pitch to make the characters from.")
+    try:
+        level = diff.normalize(difficulty)
+    except ValueError as err:
+        raise CampaignError(str(err)) from None
     slug = slugify(name)
     if not slug:
         raise CampaignError("The name needs at least one letter or digit.")
@@ -137,6 +143,7 @@ def create_campaign(name: str, pitch: str = "", party: str = "create") -> str:
     config["created"] = date.today().isoformat()
     config["pitch"] = pitch
     config["party"] = party
+    config["difficulty"] = level
     config_path.write_text(json.dumps(config, indent=2) + "\n")
 
     canon_path = dest / "canon.json"
