@@ -517,12 +517,47 @@ def attack(campaign_dir: Path, state: dict, a: dict, attacker: str, weapon: str,
     if ally and "Martial Advantage" in traits and not resources(state, attacker).get("martial") and len(entry["damage"]) == 1:
         resources(state, attacker)["martial"] = True  # once per turn
         damage_expr, damage_type = f"{entry['damage'][0][0]}+{abilities.traits()['Martial Advantage']['dice']}", entry["damage"][0][1]
+    thrown = check["mode"] == "ranged" and "reach_ft" in entry  # a weapon that also reaches, used from range, is thrown
     lines = resolve.attack(campaign_dir, state, attacker, entry["name"], target, rng=rng, cost=cost, adv=adv, secret=secret,
                           bonus=bonus, cover=arena.COVER_BONUS[check["cover"]], dis=dis or check["dis"], catch_up=catch_up,
-                          damage_expr=damage_expr, damage_type=damage_type, melee=check["mode"] == "melee", smite=smite)
-    note(a, brief(campaign_dir, state, a, lines, attacker, entry["name"], target))
+                          damage_expr=damage_expr, damage_type=damage_type, melee=check["mode"] == "melee", smite=smite, thrown=thrown)
+    note(a, brief(campaign_dir, state, a, lines, attacker, entry["name"] + (" (thrown)" if thrown else ""), target))
+    if thrown:
+        lines += drop_thrown(campaign_dir, state, a, attacker, entry, target)
     notes = [f"{target} has {check['cover']} cover: -{arena.COVER_BONUS[check['cover']]} to hit."] if check["cover"] != "none" else []
     return pulled + notes + (["An enemy is next to the archer: disadvantage."] if check["dis"] else []) + lines
+
+
+def drop_thrown(campaign_dir: Path, state: dict, a: dict, cid: str, entry: dict, target: str) -> list[str]:
+    """A thrown weapon leaves the thrower and lies on the free tile nearest the target (an item of the board, which a character picks up by walking
+    there), unless its properties say "returning". A creature that threw its last weapon is left with a bare-handed attack."""
+    name = entry["name"]
+    weapon = None
+    if is_foe(state, cid):
+        if "returning" in entry.get("properties", []):
+            return []
+        attacks = records.combatant(campaign_dir, state, cid)["attacks"]
+        attacks.remove(entry)
+        if not any(x["damage"] for x in attacks):
+            attacks.append({"name": "Unarmed Strike", "bonus": entry["bonus"], "reach_ft": 5, "damage": [["1", "bludgeoning"]], "plain": True})
+    else:
+        sheet = character.load(campaign_dir, cid)
+        weapon = next(w for w in sheet["weapons"] if w["name"] == name)
+        if "returning" in weapon.get("properties", []):
+            return []
+        if items.find(sheet, name):
+            items.remove(sheet, name, 1)
+        if not items.find(sheet, name):
+            sheet["weapons"].remove(weapon)  # the last one is gone from the hand: it is no attack until it is picked up
+        else:
+            weapon = None
+        character.save(campaign_dir, cid, sheet)
+    taken = set(occupied(campaign_dir, state, a)) | arena.blocked_cells(a)
+    x, y = min(((i, j) for i in range(a["w"]) for j in range(a["h"]) if (i, j) not in taken),
+               key=lambda c: (arena.cheb(c, pos(a, target)), arena.cheb(c, pos(a, cid))))  # the free tile nearest the target, the near side first
+    a["items"].append({"id": f"item#{1 + max((int(i["id"].split("#")[1]) for i in a["items"]), default=0)}", "name": name, "x": x, "y": y, "dropped": True,
+                       **({"weapon": weapon} if weapon else {})})
+    return [f"{name} lies on the ground at {x},{y}."]
 
 
 def approach(campaign_dir: Path, state: dict, a: dict, cid: str, target: str) -> tuple[int, int] | None:
@@ -576,7 +611,7 @@ def view(campaign_dir: Path, state: dict, arena_id: str, a: dict, settings: dict
         "hazard": "water" if a["spec"]["decor"] == "forest" else "lava",
         "tiles": arena.look_counts(a["look"]),
         "props": [{"id": p["id"], "kind": p["kind"], "x": p["x"], "y": p["y"]} for p in a["props"] if known(p["x"], p["y"])],
-        "items": [{"id": i["id"], "name": i["name"], "x": i["x"], "y": i["y"]} for i in a["items"] if known(i["x"], i["y"])],
+        "items": [{"id": i["id"], "name": i["name"], "x": i["x"], "y": i["y"], **({"dropped": True} if i.get("dropped") else {})} for i in a["items"] if known(i["x"], i["y"])],
         "units": units, "current": None if current in hidden else current, "round": enc.get("round", 1),
         "bystanders": [{"id": b, "name": title(b), "x": v["x"], "y": v["y"]} for b, v in (a.get("bystanders") or {}).items() if known(v["x"], v["y"])],
         "walk": walk, "feet_left": left, "trails": {c: t for c, t in (a.get("trails") or {}).items() if c in a["units"] and c not in hidden},

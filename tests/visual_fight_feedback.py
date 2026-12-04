@@ -155,7 +155,30 @@ async def death_scenario(page: Page, c: Path) -> None:
     check("the feed shows the death save and the turn has passed", "Death Saving Throw" in bar and "Legolas's turn" in bar, bar.replace("\n", " | "))
     pips = await page.eval("[...document.querySelectorAll('[aria-label^=\"Death saves\"]')].map(e => e.getAttribute('aria-label'))")
     marks = [int(n) for n in re.findall(r"\d+", pips[0])] if len(pips) == 1 else []  # the die is random: one more mark than the two it had
-    check("the party card shows one more death-save mark", sum(marks) == 3, str(pips))
+    check("the party card shows one more death-save mark (none if the die was a 20: back up)", sum(marks) == 3 or pips == [], str(pips))
+
+
+async def thrown_scenario(page: Page, c: Path, arena_id: str) -> None:
+    print("a thrown weapon lies on the board")
+    sheet = character.load(c, "aragorn")
+    sheet["weapons"].append({"name": "Dart", "item": "Dart", "attack_bonus": 4, "damage": "1d4+2", "damage_type": "piercing", "properties": ["finesse", "thrown"], "equipped": True})
+    sheet["inventory"].append({"name": "Dart", "quantity": 1})
+    character.save(c, "aragorn", sheet)
+    state = tracker.load_state(c)
+    a = arena.load(c, arena_id)
+    ax, ay = board.pos(a, "aragorn")
+    far = next(cell for d in (3, 2, 4) for cell in ((ax + d, ay), (ax, ay + d), (ax - d, ay), (ax, ay - d))
+               if 0 <= cell[0] < a["w"] and 0 <= cell[1] < a["h"] and cell not in arena.blocked_cells(a) and cell not in board.occupied(c, state, a))
+    a["units"]["goblin#2"] = {"x": far[0], "y": far[1]}
+    lines = board.attack(c, state, a, "aragorn", "Dart", "goblin#2", rng=Fixed(15, 3))
+    arena.save(c, arena_id, a)
+    tracker.save_state(c, state)
+    beat.append(c, [{"type": "arena_updated", "arena": arena_id}])
+    await asyncio.sleep(2)
+    await page.shot("thrown")
+    items = await page.eval(f"fetch('/api/arena/{arena_id}').then(r => r.json()).then(v => v.items.filter(i => i.name === 'Dart').map(i => i.name + '@' + i.x + ',' + i.y))")
+    check("the dart is an item of the board the browser gets, next to the goblin", len(items) == 1 and items[0].startswith("Dart@")
+          and arena.cheb(tuple(int(n) for n in items[0][5:].split(",")), far) == 1, f"{items} {lines[:1]}")
 
 
 async def seat_mode_scenario(page: Page) -> None:
@@ -214,6 +237,7 @@ def main() -> int:
                 await page.click("Play all free")
                 await asyncio.sleep(1.2)
                 await scenarios(page, c, arena_id)
+                await thrown_scenario(page, c, arena_id)
                 await xp_scenario(page, c)
                 await seat_mode_scenario(page)
                 await death_scenario(page, c)

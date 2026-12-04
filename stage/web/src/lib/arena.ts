@@ -37,7 +37,7 @@ export interface ArenaView {
   hazard: 'lava' | 'water'
   tiles: { walls: number; floors: number; pattern: boolean }
   props: { id: string; kind: string; x: number; y: number }[]
-  items: { id: string; name: string; x: number; y: number }[]
+  items: { id: string; name: string; x: number; y: number; dropped?: boolean }[]
   units: ArenaUnit[]
   /** Actors of the scene that take no part in the fight: drawn, they block their cell; an attack draws them in. */
   bystanders: { id: string; name: string; x: number; y: number }[]

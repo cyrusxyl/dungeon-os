@@ -164,6 +164,19 @@ function draw(
     ctx.beginPath()
     ctx.ellipse(cx, cy, 5, 3, 0, 0, Math.PI * 2)
     ctx.fill()
+    if (item.dropped) {
+      // A thrown weapon: the tile is marked and named, so the party can find it.
+      diamond(ctx, g, item.x, item.y, 'rgba(255, 210, 74, 0.2)', '#ffd24a', 2)
+      ctx.setTransform(S, 0, 0, S, 0, 0)
+      ctx.font = 'bold 9px sans-serif'
+      ctx.textAlign = 'center'
+      ctx.lineWidth = 3
+      ctx.strokeStyle = '#000'
+      ctx.strokeText(item.name, cx, cy - 20)
+      ctx.fillStyle = '#ffd24a'
+      ctx.fillText(item.name, cx, cy - 20)
+      ctx.fillStyle = '#7fb2d6'
+    }
   }
 
   const centre = roomCentre(view.grid)

@@ -17,7 +17,7 @@ sys.path.insert(0, str(REPO))
 
 from dnd_cli import character, effects  # noqa: E402
 from dnd_cli.combat import encounters, records, tracker  # noqa: E402
-from stage import board, hand, improvise  # noqa: E402
+from stage import arena, board, hand, improvise  # noqa: E402
 from tests.test_board import dark, setup  # noqa: E402
 from tests.test_rules import Fixed, staged  # noqa: E402
 
@@ -36,6 +36,10 @@ def raises(fn) -> str | None:
     except board.BoardError as e:
         return str(e)
     return None
+
+
+def items_has(sheet: dict, name: str) -> bool:
+    return any(r["name"] == name for r in sheet["inventory"])
 
 
 def by_id(items: list[dict]) -> dict:
@@ -274,6 +278,49 @@ def test_items() -> None:
               and hand.act(c, state, a, "aragorn", "pickup:item#2") == ["aragorn picks up Stone."])
 
 
+def test_thrown() -> None:
+    print("hand: a thrown weapon lies on the ground until it is picked up")
+    with tempfile.TemporaryDirectory() as tmp:
+        c, state, a = setup(Path(tmp), at={"goblin#1": (6, 3), "goblin#2": (9, 5)})
+        sheet = character.load(c, "aragorn")
+        sheet["weapons"].append({"name": "Dart", "item": "Dart", "attack_bonus": 4, "damage": "1d4+2", "damage_type": "piercing",
+                                 "properties": ["finesse", "thrown"], "equipped": True})
+        sheet["weapons"].append({"name": "Hammer", "item": "Hammer", "attack_bonus": 4, "damage": "1d4+2", "damage_type": "bludgeoning",
+                                 "properties": ["thrown", "returning"], "equipped": True})
+        sheet["inventory"] = [{"name": "Dart", "quantity": 1}, {"name": "Hammer", "quantity": 1}]
+        character.save(c, "aragorn", sheet)
+        dart = next(x for x in records.combatant(c, state, "aragorn")["attacks"] if x["name"] == "Dart")
+        check("a weapon with the thrown property has a throwing range", dart["range_ft"] == 20 and dart["reach_ft"] == 5)
+        lines = board.attack(c, state, a, "aragorn", "Dart", "goblin#1", rng=Fixed(15, 3))
+        check("the log says it was thrown", any("Dart (thrown) → goblin#1" in ln for ln in lines), str(lines))
+        drop = next((i for i in a["items"] if i.get("dropped")), None)
+        check("it lies on a free tile next to the target, as an item of the board", drop is not None and drop["name"] == "Dart" and arena.cheb((drop["x"], drop["y"]), (6, 3)) == 1
+              and (drop["x"], drop["y"]) not in board.occupied(c, state, a))
+        gone = character.load(c, "aragorn")
+        check("it leaves the inventory, and it is no attack until it is back", not items_has(gone, "Dart") and all(w["name"] != "Dart" for w in gone["weapons"]))
+        lines = board.attack(c, state, a, "aragorn", "Hammer", "goblin#1", rng=Fixed(15, 3), cost=None)
+        check("a returning weapon is thrown and comes back: no item on the ground", any("(thrown)" in ln for ln in lines) and len([i for i in a["items"] if i.get("dropped")]) == 1
+              and items_has(character.load(c, "aragorn"), "Hammer"))
+        raised = raises(lambda: hand.act(c, state, a, "aragorn", f"pickup:{drop['id']}"))
+        check("it cannot be picked up from afar", raised is not None)
+        board.move(c, state, a, "aragorn", (drop["x"], drop["y"]))
+        ab = by_id(hand.listing(c, state, a, "aragorn"))
+        check("on its tile the pick-up is offered", ab[f"pickup:{drop['id']}"]["why"] is None)
+        walked = dict(state["active_encounter"]["resources"]["aragorn"])
+        hand.act(c, state, a, "aragorn", f"pickup:{drop['id']}")
+        back = character.load(c, "aragorn")
+        res = state["active_encounter"]["resources"]["aragorn"]
+        check("picking it up puts it back in the inventory and in the hand", items_has(back, "Dart") and any(w["name"] == "Dart" for w in back["weapons"]) and not any(i.get("dropped") for i in a["items"]))
+        check("it costs the walk only: the pick-up spends no action and no free object interaction", res == walked and not res.get("object") and res["moved"] > 0)
+    with tempfile.TemporaryDirectory() as tmp:
+        c, state, a = setup(Path(tmp), at={"goblin#1": (6, 3), "goblin#2": (9, 5)})
+        foe = state["active_encounter"]["monsters"]["goblin#1"]
+        foe["attacks"] = [{"name": "Spear", "bonus": 4, "reach_ft": 5, "range_ft": 20, "damage": [["1d6+2", "piercing"]]}]
+        lines = board.attack(c, state, a, "goblin#1", "Spear", "aragorn", rng=Fixed(15, 3))
+        check("a creature throws its spear from range, and it lies near the target", any("Spear (thrown) → aragorn" in ln for ln in lines) and any(i["name"] == "Spear" and i.get("dropped") for i in a["items"]), str(lines))
+        check("it is left with its fists", [x["name"] for x in foe["attacks"]] == ["Unarmed Strike"])
+
+
 def test_paladin() -> None:
     print("hand: Lay on Hands and Divine Smite")
     with tempfile.TemporaryDirectory() as tmp:
@@ -301,7 +348,7 @@ def test_paladin() -> None:
 
 
 if __name__ == "__main__":
-    for t in (test_listing, test_attack_without_reach_or_range, test_odds_with_gear, test_spells, test_actions, test_improvise, test_items, test_paladin):
+    for t in (test_listing, test_attack_without_reach_or_range, test_odds_with_gear, test_spells, test_actions, test_improvise, test_items, test_thrown, test_paladin):
         t()
     print(f"\n{PASS} passed, {FAIL} failed")
     raise SystemExit(1 if FAIL else 0)

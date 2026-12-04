@@ -316,6 +316,8 @@ def attacks(sheet: dict) -> list[dict]:
         reach = geometry(props, ranged_only="ammunition" in props)
         if "ammunition" not in props:
             reach["reach_ft"] = 10 if "reach" in props.split() else 5  # a thrown weapon is also a melee weapon
+            if "thrown" in props.split():
+                reach["range_ft"] = 30 if w["name"].lower() == "javelin" else 20  # the 5e throwing range (the long range is not played)
         out.append({"name": w["name"], "bonus": w.get("attack_bonus", 0), "equipped": bool(w.get("equipped")), **reach,
                     **({"thrown": True} if "thrown" in props.split() else {}),
                     "damage": [[w["damage"], w.get("damage_type", "")]] if w.get("damage") else []})

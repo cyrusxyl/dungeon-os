@@ -31,12 +31,12 @@ def _find_attack(rec: dict, name: str) -> dict:
 def attack(campaign_dir: Path, state: dict, attacker: str, weapon: str, target: str, adv: bool = False,
            dis: bool = False, damage_expr: str | None = None, damage_type: str = "", bonus: int = 0,
            secret: bool = False, rng=None, skip=(), cost: str | None = "action", catch_up: bool = True,
-           smite: int | None = None, melee: bool | None = None, cover: int = 0) -> list[str]:
+           smite: int | None = None, melee: bool | None = None, cover: int = 0, thrown: bool = False) -> list[str]:
     """One attack roll against AC; on a hit, roll and apply the damage. Crits double the dice.
 
     `smite` is a spell slot level a paladin spends on a hit for Divine Smite (a melee weapon attack only). Without it,
     a melee hit that the paladin could smite leaves `pending_smite` in the encounter for the stage to offer.
-    `melee` says whether this is a melee attack; by default a weapon with a reach is.
+    `melee` says whether this is a melee attack; by default a weapon with a reach is. `thrown` adds "(thrown)" to the name in every line.
 
     The attack uses the attacker's `cost` (action, bonus or reaction; None for a free attack). A multiattack
     is several attacks for one action. A dodging target gives disadvantage; a hidden attacker gets
@@ -74,6 +74,7 @@ def attack(campaign_dir: Path, state: dict, attacker: str, weapon: str, target: 
     if has_condition(state, attacker, "hidden"):
         adv = True
         condition(state, attacker, "remove", "hidden")
+    label = act["name"] + (" (thrown)" if thrown else "")
     r = roll_d20(campaign_dir, attacker, "attack", adv, dis, rng, skip)
     kept = r["kept"]
     # Weapon gear (a +1 sword, Keen, of Flame) touches weapon attacks only, not Unarmed Strike, spells or throws.
@@ -95,13 +96,13 @@ def attack(campaign_dir: Path, state: dict, attacker: str, weapon: str, target: 
     shown_ac = {"label": "Armor Class", "value": t_rec["ac"]} if t_rec["kind"] == "pc" else None
 
     def detail(dmg=None) -> dict:
-        return roll_detail("attack", act["name"], f"Attack Roll · {a_rec['name']} → {t_rec['name']}", [entry], shown_ac, dmg) | {"attacker": attacker, "defender": target}
+        return roll_detail("attack", label, f"Attack Roll · {a_rec['name']} → {t_rec['name']}", [entry], shown_ac, dmg) | {"attacker": attacker, "defender": target}
 
-    head = (f"{attacker} {act['name']} → {target}: {kept}{dice.signed(act['bonus'] + bonus - cover)} = {to_hit}"
+    head = (f"{attacker} {label} → {target}: {kept}{dice.signed(act['bonus'] + bonus - cover)} = {to_hit}"
             f"{fx_note(r)} vs AC {t_rec['ac']}")
     if not hit:
-        stage_roll(f"{a_rec['name']}: {act['name']}", to_hit, groups, secret, detail())
-        secret_feed(secret, [t_rec], f"{a_rec['name']}'s {act['name']} misses {t_rec['name']}.")
+        stage_roll(f"{a_rec['name']}: {label}", to_hit, groups, secret, detail())
+        secret_feed(secret, [t_rec], f"{a_rec['name']}'s {label} misses {t_rec['name']}.")
         return turn_lines + [head + (" \u2014 natural 1, miss" if fumble else " \u2014 miss")]
     lines, total_text, shown_dmg = [], [], []
     if wfx["dmg"] and parts:
@@ -112,9 +113,9 @@ def attack(campaign_dir: Path, state: dict, attacker: str, weapon: str, target: 
         total_text.append(f"{amount} {dtype}".strip())
         shown_dmg.append(shown_damage(dtype, expr, dmg_groups, amount))
         lines.append(damage(campaign_dir, state, target, amount, dtype, crit=crit))
-    stage_roll(f"{a_rec['name']}: {act['name']} — {' + '.join(total_text)} damage", to_hit, groups, secret,
+    stage_roll(f"{a_rec['name']}: {label} — {' + '.join(total_text)} damage", to_hit, groups, secret,
                detail(shown_dmg))
-    secret_feed(secret, [t_rec], f"{a_rec['name']}'s {act['name']} hits {t_rec['name']}: " + "; ".join(lines))
+    secret_feed(secret, [t_rec], f"{a_rec['name']}'s {label} hits {t_rec['name']}: " + "; ".join(lines))
     out = turn_lines + [head + (" — CRITICAL HIT" if crit else " — hit") + f", {' + '.join(total_text)} damage"] + lines
     if smite is not None:
         if combatant(campaign_dir, state, target)["hp"]["current"] <= 0:
