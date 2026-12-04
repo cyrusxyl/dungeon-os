@@ -28,14 +28,35 @@ Rank: by user impact, then risk of leaving it, then size. Size: S, M or L. "Fixe
 | 22 | #3 Home server | L | On hold until the hardware exists. |
 | 23 | #2, #1 BG3 races, first perk list | L | P4. #1 may be done (`stage/data/perks.json` exists). |
 
+## Second pass: #43 to #48
+
+Branch `sal/wf3afe396-d`. Same rank rule. #37 to #42 are fixed on main; #41 is fixed by `Fix #41: attack without reach or range`.
+
+| Rank | Issue | Size | Reason |
+|---|---|---|---|
+| 1 | #47 Downed character stalls the fight | S | Blocks every fight with a downed PC. Fixed: the stage rolls the death save and ends the turn. The optional "roll it myself" setting is not built (no new settings). |
+| 2 | #44 Party member with no player stalls the fight | S | Blocks the fight. Fixed: the stage skips an away or ownerless PC, with a feed line. Not built: the per-seat options (play as NPC, timeout). See Questions. |
+| 3 | #48 Turn bar skips enemy turns | S | Wrong information every round. Fixed: root cause was one pump step that played and ended the turn together. The turn now stays on the creature for one more step. |
+| 4 | #46 Opportunity attack plays after the walk | S | Wrong order on screen. Fixed: the board holds cells while a roll plays, so the walk starts after the attack. The rules order on the server was already right. |
+| 5 | #43 Action feedback gaps (Shove, Hide, spells, Improvise, Rage) | L | Eight separate requests. Skipped: design call, see Questions. |
+| 6 | #45 Thrown weapons: animation, label, dropped item | L | Needs a prop and pick-up model for items on the ground. Skipped: design call, see Questions. |
+
 ## Questions for the owner
+
+- #44: when nobody plays a party member, which default do you want: skip the turn (built), or the stage plays it like a companion (attack, heal)? Per seat or one rule for the table? Should the player take control back at any time?
+- #43: which of the eight items first? Cheapest are: let the newest feed line wrap, send Hide, spell and End-turn lines to the feed, and show condition icons on the board. A Shove roll window needs a "contest" roll kind.
+- #45: should a thrown weapon stay on the ground as a prop that a character can pick up? Who picks it up, and does it cost movement or an action? Do returning weapons (a hammer) need a flag in the item data?
+
 
 - #42: should a won Shove let the player pick push or prone (UI choice)? Now: push if there is room, else prone.
 - #26: stamp `cells.json` with the log `seq` or with a byte offset? Which log line counts as a match?
-- #41: can you reproduce it, and what is in the server log for that turn?
 - #21: what verb should the DM use for a faction pair?
 
 ## Not checked
+
+- #44: the seat wiring in `board_step` (seats to `absent`) has no test. `pump_step` itself has.
+- #46: no browser check of the order (attack, then walk). The hold is tested on the data only (`check/arena.check.ts`). The old browser suites pass.
+- #47: the death-save turn bar text from #40 is not reachable on a board now (the turn passes in one step). It still shows in a fight the DM runs.
 
 - #41, #7, #37: no real browser run.
 - #19: only the hand path (`hand.act`) asks. I did not check other callers of `use_zone`.
