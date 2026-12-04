@@ -19,6 +19,7 @@ import secrets
 import time
 
 DEVICE_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
+MODES = ("skip", "companion", "roll")  # what the stage does on a turn nobody plays: skip it, play it like a companion, or roll the simple play
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I
 
 
@@ -45,6 +46,7 @@ class Seats:
         self.owners: dict[str, str] = {}  # character id -> device
         self.names: dict[str, str] = {}  # device -> player name
         self.away: set[str] = set()  # character ids
+        self.modes: dict[str, str] = {}  # character id -> what the stage does on its turn when nobody plays it (default: skip)
         self.wrong_codes = 0
         self.locked_until = 0.0
 
@@ -109,6 +111,17 @@ class Seats:
             raise SeatError("Nobody plays that character.")
         (self.away.add if away else self.away.discard)(who)
 
+    def set_mode(self, device: str, who: str, mode: str) -> None:
+        if not (self.owns(device, who) or self.is_host(device)):
+            raise SeatError("That is not your seat.")
+        if mode not in MODES:
+            raise SeatError(f"The mode is one of: {', '.join(MODES)}.")
+        self.modes[who] = mode
+
+    def absent(self, who: str) -> str | None:
+        """What the stage does on the turn of `who` when nobody plays it, or None when a player is there."""
+        return None if who in self.owners and who not in self.away else self.modes.get(who, "skip")
+
     def player(self, device: str | None, who: str | None = None) -> str:
         """The name to put in front of this device's lines to the DM."""
         return self.names.get((self.owners.get(who) if who else None) or device or "", "") or "Player"
@@ -118,6 +131,6 @@ class Seats:
     def public(self) -> dict:
         return {
             "host": sid(self.host) if self.host else None,
-            "seats": [{"who": who, "player": self.names.get(d, "Player"), "sid": sid(d), "away": who in self.away}
+            "seats": [{"who": who, "player": self.names.get(d, "Player"), "sid": sid(d), "away": who in self.away, "mode": self.modes.get(who, "skip")}
                       for who, d in sorted(self.owners.items())],
         }

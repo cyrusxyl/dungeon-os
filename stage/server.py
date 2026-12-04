@@ -182,7 +182,7 @@ class Stage:
                 out = board.answer(self.campaign_dir, state, a, False)
                 done = {"kind": "turn", "who": p["against"], "lines": out["lines"], "pending": bool(out["pending"])}
             else:
-                absent = frozenset(c for c in a["units"] if c not in self.seats.owners or c in self.seats.away)
+                absent = {c: m for c in a["units"] if (m := self.seats.absent(c))}
                 done = board.pump_step(self.campaign_dir, state, a, settings=settings, absent=absent)
             self.watch_reaction(a)
             return done
@@ -1075,6 +1075,9 @@ def create_app(
 
     async def api_seat_away(request: Request):
         return await seat_call(request, lambda s, d, who, b: s.set_away(d, who, bool(b.get("away"))))
+
+    async def api_seat_mode(request: Request):
+        return await seat_call(request, lambda s, d, who, b: s.set_mode(d, who, str(b.get("mode"))))
 
     async def api_host_claim(request: Request):
         stage = need()
@@ -1992,6 +1995,7 @@ def create_app(
         Route("/api/seat/claim", api_seat_claim, methods=["POST"]),
         Route("/api/seat/release", api_seat_release, methods=["POST"]),
         Route("/api/seat/away", api_seat_away, methods=["POST"]),
+        Route("/api/seat/mode", api_seat_mode, methods=["POST"]),
         Route("/api/host/claim", api_host_claim, methods=["POST"]),
         Route("/api/party", api_party),
         Route("/api/effects", api_effects, methods=["POST"]),

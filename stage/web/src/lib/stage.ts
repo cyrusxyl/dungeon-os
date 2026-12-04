@@ -103,6 +103,7 @@ export interface Seat {
   player: string
   sid: string
   away: boolean
+  mode: 'skip' | 'companion' | 'roll'
 }
 
 export interface StageState {

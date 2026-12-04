@@ -654,11 +654,12 @@ def summary_prompt(campaign_dir: Path, state: dict, a: dict, rnd: int, lines: li
             + " Tell it in one short beat (two sentences at most) and wait: the stage runs the next round.")
 
 
-def pump_step(campaign_dir: Path, state: dict, a: dict, rng=None, settings: dict | None = None, absent: frozenset = frozenset()) -> dict | None:
+def pump_step(campaign_dir: Path, state: dict, a: dict, rng=None, settings: dict | None = None, absent: dict[str, str] | None = None) -> dict | None:
     """One step of a fight on a board when it is not a player's turn. None when there is nothing to do now.
 
-    `absent` names the party members nobody plays (no seat, or the player is away). A downed party member also has no turn to play.
-    The stage ends their turn: a downed one rolls its death save first.
+    `absent` maps each party member nobody plays (no seat, or the player is away) to what the stage does on its turn: "skip" it,
+    play it like a companion ("companion": the creature planner), or take the "roll" turn (the nearest foe, the weapon that reaches).
+    A downed party member has no turn to play: it rolls its death save and the turn passes.
 
     - {"kind": "summary", "prompt"}: a round is over; the DM hears it once, if the setting is on.
     - {"kind": "over"}: no creature or no party member is standing (the DM ends the fight and tells it).
@@ -675,16 +676,16 @@ def pump_step(campaign_dir: Path, state: dict, a: dict, rng=None, settings: dict
     if a.get("pending") or cid not in a["units"]:
         return None
     rec = records.combatant(campaign_dir, state, cid)
-    pc = rec["kind"] == "pc"
-    if not is_foe(state, cid) and not (pc and (cid in absent or not standing(rec))):
+    pc, mode = rec["kind"] == "pc", (absent or {}).get(cid)
+    if not is_foe(state, cid) and not (pc and (mode or not standing(rec))):
         return None  # a player or the DM plays this turn
     if not standing_foes(campaign_dir, state, a) or not standing_pcs(campaign_dir, state, a):
         if a.get("announced_end"):
             return None
         a["announced_end"] = True
         return {"kind": "over", "won": bool(standing_pcs(campaign_dir, state, a))}
-    if pc:
-        return {"kind": "turn", "who": cid, "lines": pc_skip(campaign_dir, state, cid, rng, away=cid in absent), "pending": False}
+    if pc and (mode == "skip" or not standing(rec)):
+        return {"kind": "turn", "who": cid, "lines": pc_skip(campaign_dir, state, cid, rng, away=bool(mode)), "pending": False}
     if not standing(rec):
         return {"kind": "turn", "who": cid, "lines": encounters.next_turn(campaign_dir, state), "pending": False}
     turn_id = [cid, enc.get("round", 1)]
@@ -697,10 +698,31 @@ def pump_step(campaign_dir: Path, state: dict, a: dict, rng=None, settings: dict
         return {"kind": "dm", "prompt": dm_prompt(campaign_dir, state, a, cid)}
     from stage import foes  # the planner reads this module
 
-    played = foes.play_foe(campaign_dir, state, a, cid, rng)
+    played = (simple_turn if mode == "roll" else foes.play_foe)(campaign_dir, state, a, cid, rng)
     if not played["pending"]:
         a["asked"] = turn_id  # the turn stays on this creature for one more step, so the turn bar shows it while its roll plays
     return {"kind": "turn", "who": cid, "lines": played["lines"], "pending": played["pending"]}
+
+
+def simple_turn(campaign_dir: Path, state: dict, a: dict, cid: str, rng=None) -> dict:
+    """The "roll" turn of a party member nobody plays: attack the nearest foe with the weapon that reaches it, walking toward it first if
+    nothing reaches."""
+    foes_ = standing_enemies(campaign_dir, state, a, cid)
+    if not foes_:
+        return {"lines": [], "pending": False}
+    target = min(foes_, key=lambda f: arena.cheb(pos(a, cid), pos(a, f)))
+    lines = []
+    for walked in (False, True):
+        try:
+            return {"lines": lines + attack(campaign_dir, state, a, cid, default_weapon(campaign_dir, state, a, cid, target), target, rng=rng), "pending": False}
+        except BoardError as e:
+            if walked or not (dest := approach(campaign_dir, state, a, cid, target)):
+                return {"lines": lines + [f"{cid}: {e}"], "pending": False}
+            out = move(campaign_dir, state, a, cid, dest, rng=rng)
+            lines += out["lines"]
+            if out["pending"] or not standing(records.combatant(campaign_dir, state, cid)):
+                return {"lines": lines, "pending": bool(out["pending"])}
+    return {"lines": lines, "pending": False}
 
 
 def pc_skip(campaign_dir: Path, state: dict, cid: str, rng, away: bool) -> list[str]:

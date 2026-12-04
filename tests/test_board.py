@@ -266,10 +266,21 @@ def test_foes() -> None:
         c, state, a = setup(Path(tmp), at={"goblin#1": (8, 3)})
         enc = state["active_encounter"]
         enc["current_turn"] = "aragorn"
-        check("pump: a party member with a player is left alone", board.pump_step(c, state, a, absent=frozenset({"legolas"})) is None)
-        step = board.pump_step(c, state, a, absent=frozenset({"aragorn"}))
+        check("pump: a party member with a player is left alone", board.pump_step(c, state, a, absent={"legolas": "skip"}) is None)
+        step = board.pump_step(c, state, a, absent={"aragorn": "skip"})
         check("pump: a party member nobody plays is skipped, and the feed says why",
               step["kind"] == "turn" and any("is away: turn skipped" in ln for ln in step["lines"]) and enc["current_turn"] != "aragorn")
+    for mode, hit in (("companion", "goblin#1"), ("roll", "boss")):
+        with tempfile.TemporaryDirectory() as tmp:
+            c, state, a = setup(Path(tmp), at={"goblin#1": (10, 5), "goblin#2": (11, 6)})
+            a["control"] = {"goblin#1": "engine", "goblin#2": "engine", "boss": "dm"}
+            enc = state["active_encounter"]
+            enc["current_turn"] = "aragorn"
+            step = board.pump_step(c, state, a, rng=Fixed(15, 4, 15, 4), absent={"aragorn": mode})
+            check(f"pump: a party member nobody plays acts in {mode} mode, and the turn stays on it one step",
+                  step["kind"] == "turn" and any(f"→ {hit}" in ln for ln in step["lines"]) and enc["current_turn"] == "aragorn")
+            step = board.pump_step(c, state, a, absent={"aragorn": mode})
+            check(f"pump: the next step ends its {mode} turn", enc["current_turn"] != "aragorn")
     with tempfile.TemporaryDirectory() as tmp:
         c, state, a = setup(Path(tmp), at={"goblin#1": (3, 3)})
         a["control"] = {"goblin#1": "engine", "goblin#2": "engine", "boss": "dm"}

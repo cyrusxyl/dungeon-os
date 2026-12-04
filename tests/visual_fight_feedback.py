@@ -158,6 +158,18 @@ async def death_scenario(page: Page, c: Path) -> None:
     check("the party card shows one more death-save mark", sum(marks) == 3, str(pips))
 
 
+async def seat_mode_scenario(page: Page) -> None:
+    print("a seat chooses what the stage does when nobody plays it")
+    pick = """(() => { const s = document.querySelector('select[aria-label="When nobody plays you"]'); if (!s) return null;
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, 'roll'); s.dispatchEvent(new Event('change', { bubbles: true })); return s.options.length })()"""
+    check("each seat has the three choices, and skip is the first", await page.eval("document.querySelector('select[aria-label=\"When nobody plays you\"]')?.value") == "skip")
+    check("a choice is sent", await page.eval(pick) == 3)
+    await asyncio.sleep(1.2)
+    await page.shot("seat-mode")
+    modes = await page.eval("[...document.querySelectorAll('select[aria-label=\"When nobody plays you\"]')].map(s => s.value)")
+    check("the choice comes back from the server and stays", modes[0] == "roll", str(modes))
+
+
 def main() -> int:
     if not CHROME:
         print("skipped: Google Chrome is not installed")
@@ -203,6 +215,7 @@ def main() -> int:
                 await asyncio.sleep(1.2)
                 await scenarios(page, c, arena_id)
                 await xp_scenario(page, c)
+                await seat_mode_scenario(page)
                 await death_scenario(page, c)
         asyncio.run(run())
     finally:
