@@ -130,6 +130,15 @@ function drawMarks(ctx: CanvasRenderingContext2D, g: Geometry, u: ArenaUnit, see
   ctx.fillRect(cx - 13, cy + 7, 26, 4)
   ctx.fillStyle = RING[u.team]
   ctx.fillRect(cx - 12, cy + 8, Math.round((24 * fill) / 100), 2)
+  // One chip for each condition (prone, hidden, dodging...), under the bar, so the table sees it without opening a list.
+  u.conditions.forEach((name, i) => {
+    ctx.fillStyle = CHIP
+    ctx.fillRect(cx - 13 + i * 10, cy + 13, 9, 9)
+    ctx.fillStyle = '#000'
+    ctx.font = 'bold 8px sans-serif'
+    ctx.textAlign = 'center'
+    ctx.fillText(CONDITION_MARK[name] ?? name.charAt(0).toUpperCase(), cx - 13 + i * 10 + 4.5, cy + 20)
+  })
 }
 
 function draw(
@@ -230,6 +239,8 @@ interface Blow {
   miss: boolean
   t0: number
 }
+const CHIP = '#ffb347'
+const CONDITION_MARK: Record<string, string> = { prone: 'P', hidden: 'H', dodging: 'D', disengaged: 'E', dashing: '»', helping: '+' }
 const NOTE_MS = 10000 // a refusal stays long enough to read
 const LUNGE_MS = 250
 const BLOW_MS = 1000

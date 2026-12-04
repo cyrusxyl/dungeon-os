@@ -27,7 +27,7 @@ import uvicorn  # noqa: E402
 import websockets  # noqa: E402
 
 from dnd_cli import character  # noqa: E402
-from dnd_cli.combat import resolve, tracker  # noqa: E402
+from dnd_cli.combat import encounters, resolve, tracker  # noqa: E402
 from stage import arena, beat, board  # noqa: E402
 from stage.server import create_app  # noqa: E402
 from test_rules import Fixed, campaign, fight  # noqa: E402
@@ -199,6 +199,20 @@ async def feed_scenario(page: Page, c: Path) -> None:
     check("the newest line shows all its words, on more than one line", cut and cut[0] == text and not cut[1] and cut[2] > 24, str(cut))
 
 
+async def condition_scenario(page: Page, c: Path, arena_id: str) -> None:
+    print("a condition shows as a chip under the unit")
+    chip = pixels(255, 179, 71)  # the chip colour (#ffb347)
+    before = await page.eval(chip)
+    state = tracker.load_state(c)
+    encounters.condition(state, "goblin#2", "add", "prone")
+    tracker.save_state(c, state)
+    beat.append(c, [{"type": "arena_updated", "arena": arena_id}])
+    await asyncio.sleep(1.5)
+    await page.shot("condition-chip")
+    after = await page.eval(chip)
+    check("no chip without a condition, a chip after prone", before == 0 and after > 40, f"{before} -> {after}")
+
+
 async def seat_mode_scenario(page: Page) -> None:
     print("a seat chooses what the stage does when nobody plays it")
     pick = """(() => { const s = document.querySelector('select[aria-label="When nobody plays you"]'); if (!s) return null;
@@ -256,6 +270,7 @@ def main() -> int:
                 await asyncio.sleep(1.2)
                 await scenarios(page, c, arena_id)
                 await thrown_scenario(page, c, arena_id)
+                await condition_scenario(page, c, arena_id)
                 await feed_scenario(page, c)
                 await note_scenario(page)
                 await xp_scenario(page, c)
