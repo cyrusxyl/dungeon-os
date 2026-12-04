@@ -55,6 +55,7 @@ from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
+from core import difficulty as diff
 from core.ids import ID_RE
 from dnd_cli import actions, character, creation, effects, resources, saves, sheet as sheets
 from dnd_cli.combat import encounters, records, resolve, rolls, tracker
@@ -852,7 +853,8 @@ def _menu(table: Table) -> dict:
 
     settings = load_settings()
     campaigns = [
-        {"slug": slug, "name": name, "in_progress": campaign_in_progress(camp.CAMPAIGNS_DIR / slug),
+        {"slug": slug, "name": name, "difficulty": diff.for_campaign(camp.CAMPAIGNS_DIR / slug),
+         "in_progress": campaign_in_progress(camp.CAMPAIGNS_DIR / slug),
          "can_continue": can_continue(slug, settings), "last_played": _last_played(camp.CAMPAIGNS_DIR / slug)}
         for slug, name in list_campaigns()
     ]
@@ -1093,7 +1095,8 @@ def create_app(
         try:
             if body.get("new_name"):
                 slug = create_campaign(str(body["new_name"]), str(body.get("pitch") or ""),
-                                       str(body.get("party") or "create"))
+                                       str(body.get("party") or "create"),
+                                       str(body.get("difficulty") or diff.DEFAULT))
             else:
                 slug = str(body.get("campaign", ""))
             campaign = resolve_campaign_dir(slug)
