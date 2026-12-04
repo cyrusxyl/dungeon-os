@@ -908,18 +908,26 @@ def shove(campaign_dir: Path, state: dict, a: dict, cid: str, target: str, rng=N
     if arena.cheb(here, there) > 1:
         raise BoardError(f"{target} is {arena.cheb(here, there) * TILE_FT} ft away. Shove needs it next to you.")
     me, foe = records.combatant(campaign_dir, state, cid), records.combatant(campaign_dir, state, target)
-    mine = dice.d20(rng)[0] + records.skill_bonus(me, "athletics")
-    theirs = dice.d20(rng)[0] + max(records.skill_bonus(foe, "athletics"), records.skill_bonus(foe, "acrobatics"))
+    (k1, f1), (k2, f2) = dice.d20(rng), dice.d20(rng)
+    skill = max(("athletics", "acrobatics"), key=lambda sk: records.skill_bonus(foe, sk))  # the target picks its better skill
+    mine, theirs = k1 + records.skill_bonus(me, "athletics"), k2 + records.skill_bonus(foe, skill)
     tracker.spend_turn(state, cid, "bonus", quiet=True)
     lines = pulled + [f"{cid} shoves {target}: Athletics {mine} against {theirs}."]
     head = f"{me['name']} shoves {foe['name']}: {mine} against {theirs}."
-    if mine < theirs:
-        rolls.stage_feed(f"{head} {foe['name']} holds its ground.")
-        return lines + [f"{target} holds its ground."]
     dx, dy = (there[0] > here[0]) - (there[0] < here[0]), (there[1] > here[1]) - (there[1] < here[1])
     dest = (there[0] + dx, there[1] + dy)
     solid_cells, others = arena.blocked_cells(a) - {c for c in arena.blocked_cells(a) if a["grid"][c[1]][c[0]] == arena.HAZARD}, set(occupied(campaign_dir, state, a, skip=target))
-    if not (0 <= dest[0] < a["w"] and 0 <= dest[1] < a["h"]) or dest in solid_cells or dest in others:  # no room to push: knock it prone
+    blocked = not (0 <= dest[0] < a["w"] and 0 <= dest[1] < a["h"]) or dest in solid_cells or dest in others
+    result = "Holds" if mine < theirs else "Prone" if blocked else "Pushed"  # the label that floats over the target when the window closes
+    won = mine >= theirs
+    entries = [rolls.roll_entry(me, {"kept": k1, "faces": f1, "mode": "normal", "bonus": []}, [{"label": "Athletics", "value": records.skill_bonus(me, "athletics")}], "success" if won else "fail"),
+               rolls.roll_entry(foe, {"kept": k2, "faces": f2, "mode": "normal", "bonus": []}, [{"label": skill.capitalize(), "value": records.skill_bonus(foe, skill)}], "fail" if won else "success")]
+    rolls.stage_roll(f"{me['name']} shoves {foe['name']}: {mine} against {theirs}", mine, rolls.d20_groups(f1, k1) + rolls.d20_groups(f2, k2), False,
+                     rolls.roll_detail("check", "Shove", f"Contest · {me['name']} → {foe['name']}", entries) | {"attacker": cid, "defender": target, "result": result})
+    if mine < theirs:
+        rolls.stage_feed(f"{head} {foe['name']} holds its ground.")
+        return lines + [f"{target} holds its ground."]
+    if blocked:  # no room to push: knock it prone
         encounters.condition(state, target, "add", "prone")
         rolls.stage_feed(f"{head} Nowhere to go: {foe['name']} is knocked prone.")
         return lines + [f"{target} is knocked prone: something blocks the way."]

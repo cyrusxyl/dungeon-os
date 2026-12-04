@@ -183,10 +183,10 @@ async def thrown_scenario(page: Page, c: Path, arena_id: str) -> None:
 
 async def note_scenario(page: Page) -> None:
     print("a refusal stays on the board long enough to read")
-    await base.click_card(page, "Longsword")  # the action is used by the throw: the card is off, and says why
+    await base.click_card(page, "Shove")  # the shove used the bonus action: the card is off, and says why
     await asyncio.sleep(6)
-    note = await page.eval("[...document.querySelectorAll('span')].map(e => e.textContent).find(t => t.includes('The action is used')) || ''")
-    check("the reason is still shown six seconds later (it was gone after four)", "The action is used" in note, note)
+    note = await page.eval("[...document.querySelectorAll('span')].map(e => e.textContent).find(t => t.includes('bonus action is used')) || ''")
+    check("the reason is still shown six seconds later (it was gone after four)", "bonus action is used" in note, note)
 
 
 async def feed_scenario(page: Page, c: Path) -> None:
@@ -211,6 +211,34 @@ async def condition_scenario(page: Page, c: Path, arena_id: str) -> None:
     await page.shot("condition-chip")
     after = await page.eval(chip)
     check("no chip without a condition, a chip after prone", before == 0 and after > 40, f"{before} -> {after}")
+
+
+async def shove_scenario(page: Page, c: Path, arena_id: str) -> None:
+    print("a shove has a roll window, and its result floats over the target")
+    grey = pixels(216, 216, 216)  # the word of a shove the target holds (#d8d8d8)
+    state = tracker.load_state(c)
+    state["active_encounter"]["resources"]["aragorn"] = {}
+    a = arena.load(c, arena_id)
+    board.require_turn(state, "aragorn")
+    os.environ["DUNGEON_STAGE_LOG"] = str(beat.log_path(c))
+    board.shove(c, state, a, "aragorn", "goblin#1", rng=Fixed(1, 20))  # Aragorn rolls a 1: the goblin holds its ground
+    tracker.save_state(c, state)
+    arena.save(c, arena_id, a)
+    os.environ.pop("DUNGEON_STAGE_LOG", None)
+    beat.append(c, [{"type": "arena_updated", "arena": arena_id}])
+    early, late = 0, 0
+    for _ in range(200):
+        open_ = await rolling(page)
+        n = await page.eval(grey)
+        if open_:
+            early += n
+        elif n:
+            late = n
+            await page.shot("shove-holds")
+            break
+        await asyncio.sleep(0.1)
+    check("the roll window has opened for the shove", early == 0 and late > 0, f"{early} {late}")
+    check("when it closes the word floats over the goblin", late > 0, str(late))
 
 
 async def seat_mode_scenario(page: Page) -> None:
@@ -270,6 +298,7 @@ def main() -> int:
                 await asyncio.sleep(1.2)
                 await scenarios(page, c, arena_id)
                 await thrown_scenario(page, c, arena_id)
+                await shove_scenario(page, c, arena_id)
                 await condition_scenario(page, c, arena_id)
                 await feed_scenario(page, c)
                 await note_scenario(page)

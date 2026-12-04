@@ -187,6 +187,11 @@ def test_actions() -> None:
               and any(x["condition"] == "prone" for x in state["active_encounter"]["conditions"]["goblin#1"]))
         texts = [x["text"] for x in feed if x["type"] == "feed"]
         check("the feed has one line, with the roll and the outcome", len(texts) == 1 and "against" in texts[0] and "knocked prone" in texts[0], str(feed))
+        window = [x for x in feed if x["type"] == "roll"]
+        d = window[0]["detail"] if window else {}
+        check("a shove has a roll window: both d20s, who shoved whom, and the label that floats over the target",
+              len(window) == 1 and d["title"] == "Shove" and [r["who"] for r in d["rolls"]] == ["aragorn", "goblin#1"] and d["attacker"] == "aragorn"
+              and d["defender"] == "goblin#1" and d["result"] == "Prone" and d["rolls"][0]["outcome"] == "success" and d["rolls"][1]["outcome"] == "fail", str(window))
         state["active_encounter"]["resources"]["aragorn"] = {}
         check("a shove at a creature that is not next to you is refused", "ft away" in (raises(lambda: hand.act(c, state, a, "aragorn", "shove", target="goblin#2")) or ""))
     with tempfile.TemporaryDirectory() as tmp:
