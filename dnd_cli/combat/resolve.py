@@ -130,10 +130,11 @@ def attack(campaign_dir: Path, state: dict, attacker: str, weapon: str, target: 
 def save(campaign_dir: Path, state: dict, targets: list[str], abil: str | None, dc: int | None,
          damage_expr: str | None = None, damage_type: str = "", half: bool = False, source: str | None = None,
          adv: bool = False, dis: bool = False, secret: bool = False, rng=None, hide_dc: bool = False,
-         skip=(), cover: dict[str, int] | None = None) -> list[str]:
+         skip=(), cover: dict[str, int] | None = None, attacker: str | None = None) -> list[str]:
     """A saving throw for each target; optional damage rolled once (half on a success with --half).
 
-    `cover`: the bonus each target gets on a Dexterity save from cover against the area (the board works it out; 5e: +2 or +5)."""
+    `cover`: the bonus each target gets on a Dexterity save from cover against the area (the board works it out; 5e: +2 or +5).
+    `attacker`: who cast it, so the board can show what each target took when the roll window closes."""
     rng = rng or random
     if source:
         who, _, act_name = source.partition(":")
@@ -153,7 +154,7 @@ def save(campaign_dir: Path, state: dict, targets: list[str], abil: str | None, 
     amount = None
     if damage_expr:
         amount, dmg_groups = dice.roll(damage_expr, rng)
-    lines, groups, entries, successes, total = [], [], [], 0, 0
+    lines, groups, entries, successes, total, blows = [], [], [], 0, 0, {}
     for t, rec in zip(targets, recs):
         r = roll_d20(campaign_dir, t, "save", adv, dis, rng, skip, (abil,))
         bonus = save_bonus(rec, abil)
@@ -169,12 +170,15 @@ def save(campaign_dir: Path, state: dict, targets: list[str], abil: str | None, 
                      f"vs DC {dc} — {'success' if ok else 'fail'}")
         if amount is not None:
             taken = amount // 2 if ok and half else 0 if ok else amount
+            blows[t] = str(taken) if taken else "Saved"
             if taken:
                 lines.append(damage(campaign_dir, state, t, taken, damage_type))
     shown = f"{abil[:3].upper()} save" + (f", {amount} {damage_type} damage".rstrip() if amount is not None else "")
     shown_dmg = [shown_damage(damage_type, damage_expr, dmg_groups, amount)] if amount is not None else None
     detail = roll_detail("save", f"{abil.capitalize()} Saving Throw", "Half damage on a success" if half and amount else "",
                          entries, None if hide_dc else {"label": "Difficulty Class", "value": dc}, shown_dmg)
+    if attacker and blows:
+        detail |= {"attacker": attacker, "blows": blows}
     # One target: its save total. Several: how many succeeded.
     stage_roll(shown, total if len(targets) == 1 else successes, groups + (dmg_groups if amount is not None else []),
                secret, detail)

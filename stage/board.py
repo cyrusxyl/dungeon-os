@@ -857,7 +857,7 @@ def use_zone(campaign_dir: Path, state: dict, a: dict, cid: str, ab: dict, aim, 
     spend_ability(campaign_dir, state, cid, ab)
     expr, dtype = ab["damage"][0]
     lines = resolve.save(campaign_dir, state, targets, ab["save"]["ability"], ab["save"]["dc"], damage_expr=expr, damage_type=dtype,
-                        half=ab["save"]["success"] == "half", rng=rng, cover=area_cover(a, cid, ab, aim, targets)) if targets else []
+                        half=ab["save"]["success"] == "half", rng=rng, cover=area_cover(a, cid, ab, aim, targets), attacker=cid) if targets else []
     names = ", ".join(records.combatant(campaign_dir, state, t)["name"] for t in targets) or "no one"
     note(a, f"{rec['name']} used {ab['name']} on {names}")
     saved = sum(" save: " in ln and "— success" in ln for ln in lines)
@@ -923,7 +923,7 @@ def shove(campaign_dir: Path, state: dict, a: dict, cid: str, target: str, rng=N
     entries = [rolls.roll_entry(me, {"kept": k1, "faces": f1, "mode": "normal", "bonus": []}, [{"label": "Athletics", "value": records.skill_bonus(me, "athletics")}], "success" if won else "fail"),
                rolls.roll_entry(foe, {"kept": k2, "faces": f2, "mode": "normal", "bonus": []}, [{"label": skill.capitalize(), "value": records.skill_bonus(foe, skill)}], "fail" if won else "success")]
     rolls.stage_roll(f"{me['name']} shoves {foe['name']}: {mine} against {theirs}", mine, rolls.d20_groups(f1, k1) + rolls.d20_groups(f2, k2), False,
-                     rolls.roll_detail("check", "Shove", f"Contest · {me['name']} → {foe['name']}", entries) | {"attacker": cid, "defender": target, "result": result})
+                     rolls.roll_detail("check", "Shove", f"Contest · {me['name']} → {foe['name']}", entries) | {"attacker": cid, "blows": {target: result}})
     if mine < theirs:
         rolls.stage_feed(f"{head} {foe['name']} holds its ground.")
         return lines + [f"{target} holds its ground."]

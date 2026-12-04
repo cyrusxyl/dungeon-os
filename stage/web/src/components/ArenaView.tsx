@@ -337,14 +337,16 @@ export function ArenaView({ state, arenaId, actingAs, mine, status, onEnd }: { s
     () =>
       onRollDone((roll) => {
         const d = roll.detail
-        if (!d?.attacker || !d.defender || !d.rolls[0]) return
-        let blow: Pick<Blow, 'text' | 'miss'>
-        if (d.kind === 'attack') {
+        if (!d?.attacker || !d.rolls[0]) return
+        const attacker = d.attacker
+        const at = performance.now()
+        if (d.kind === 'attack' && d.defender) {
           const miss = d.rolls[0].outcome === 'miss' || d.rolls[0].outcome === 'fumble'
-          blow = { text: miss ? 'Miss' : String((d.damage ?? []).reduce((n, x) => n + x.total, 0)), miss }
-        } else if (d.result) blow = { text: d.result, miss: d.result === 'Holds' } // a shove: the same lunge and floating word
-        else return
-        blows.current.push({ from: d.attacker, to: d.defender, ...blow, t0: performance.now() })
+          blows.current.push({ from: attacker, to: d.defender, text: miss ? 'Miss' : String((d.damage ?? []).reduce((n, x) => n + x.total, 0)), miss, t0: at })
+        } else {
+          // A shove or an area spell: the same lunge and floating word for each creature it touched.
+          for (const [to, text] of Object.entries(d.blows ?? {})) blows.current.push({ from: attacker, to, text, miss: text === 'Holds' || text === 'Saved', t0: at })
+        }
         setBlowTick((n) => n + 1)
       }),
     [],

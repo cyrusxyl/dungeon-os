@@ -137,6 +137,10 @@ def test_spells() -> None:
         lines = hand.act(c, state, a, "aragorn", "spell:fireball", aim=(6, 3), rng=Fixed(10, 3, 3, 3, 3, 3, 3, 3, 3, 12, 12))
         check("a fireball is cast: it uses the action and a level 3 slot, and the creatures save", tracker.turn_used(state, "aragorn")["action"]
               and character.load(c, "aragorn")["spellcasting"]["spell_slots"]["3"]["remaining"] == 0 and sum("save" in ln for ln in lines) >= 2)
+        window = [e["detail"] for e in map(json.loads, LOG.read_text().splitlines()) if e["type"] == "roll" and e.get("detail", {}).get("kind") == "save"]
+        check("the save window says who cast it and what each creature took, so the board can show it", len(window) == 1 and window[0]["attacker"] == "aragorn"
+              and set(window[0]["blows"]) == {r["who"] for r in window[0]["rolls"]} and window[0]["blows"]["legolas"] == "15"  # half of 31 on a save
+              and window[0]["blows"]["goblin#2"] == "31", str(window[0]["blows"]))
         told = fed()
         check("the feed says who used the area spell, on whom, and how many saved", any(t.startswith("Aragorn uses Fireball on ") and " saved." in t for t in told), str(told))
         check("with the action used it is off", by_id(hand.listing(c, state, a, "aragorn"))["spell:fireball"]["why"] == "The action is used.")
@@ -191,7 +195,7 @@ def test_actions() -> None:
         d = window[0]["detail"] if window else {}
         check("a shove has a roll window: both d20s, who shoved whom, and the label that floats over the target",
               len(window) == 1 and d["title"] == "Shove" and [r["who"] for r in d["rolls"]] == ["aragorn", "goblin#1"] and d["attacker"] == "aragorn"
-              and d["defender"] == "goblin#1" and d["result"] == "Prone" and d["rolls"][0]["outcome"] == "success" and d["rolls"][1]["outcome"] == "fail", str(window))
+              and d["blows"] == {"goblin#1": "Prone"} and d["rolls"][0]["outcome"] == "success" and d["rolls"][1]["outcome"] == "fail", str(window))
         state["active_encounter"]["resources"]["aragorn"] = {}
         check("a shove at a creature that is not next to you is refused", "ft away" in (raises(lambda: hand.act(c, state, a, "aragorn", "shove", target="goblin#2")) or ""))
     with tempfile.TemporaryDirectory() as tmp:

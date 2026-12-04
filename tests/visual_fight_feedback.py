@@ -241,6 +241,32 @@ async def shove_scenario(page: Page, c: Path, arena_id: str) -> None:
     check("when it closes the word floats over the goblin", late > 0, str(late))
 
 
+async def area_scenario(page: Page, c: Path, arena_id: str) -> None:
+    print("an area spell shows what each creature took")
+    await asyncio.sleep(2.5)  # the word of the shove before has faded
+    grey = pixels(216, 216, 216)
+    state = tracker.load_state(c)
+    os.environ["DUNGEON_STAGE_LOG"] = str(beat.log_path(c))
+    resolve.save(c, state, ["goblin#1", "goblin#2"], "dexterity", 13, damage_expr="2d6", damage_type="fire", rng=Fixed(3, 3, 1, 20), attacker="aragorn")
+    tracker.save_state(c, state)
+    os.environ.pop("DUNGEON_STAGE_LOG", None)
+    beat.append(c, [{"type": "arena_updated", "arena": arena_id}])
+    early, red, saved = 0, 0, 0
+    for _ in range(300):
+        open_ = await rolling(page)
+        r, g = await page.eval(NUMBER), await page.eval(grey)
+        if open_:
+            early += r + g
+        elif r or g:
+            red, saved = max(red, r), max(saved, g)
+            if red and saved:
+                await page.shot("area-blows")
+                break
+        await asyncio.sleep(0.1)
+    check("nothing floats while the save window is open", early == 0, str(early))
+    check("then the goblin that failed shows its damage and the one that saved shows Saved", red > 0 and saved > 0, f"{red} {saved}")
+
+
 async def seat_mode_scenario(page: Page) -> None:
     print("a seat chooses what the stage does when nobody plays it")
     pick = """(() => { const s = document.querySelector('select[aria-label="When nobody plays you"]'); if (!s) return null;
@@ -299,6 +325,7 @@ def main() -> int:
                 await scenarios(page, c, arena_id)
                 await thrown_scenario(page, c, arena_id)
                 await shove_scenario(page, c, arena_id)
+                await area_scenario(page, c, arena_id)
                 await condition_scenario(page, c, arena_id)
                 await feed_scenario(page, c)
                 await note_scenario(page)
