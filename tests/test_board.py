@@ -16,6 +16,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
+from dnd_cli import character  # noqa: E402
 from dnd_cli.combat import encounters, records, tracker  # noqa: E402
 from stage import arena, board, foes  # noqa: E402
 from tests.test_arena import fight_with_boss  # noqa: E402
@@ -217,8 +218,10 @@ def test_foes() -> None:
         check("a far goblin walks 30 ft toward the party", min(arena.cheb((x, y), (2, 3)), arena.cheb((x, y), (2, 5))) == 2 and board.resources(state, "goblin#2")["moved"] == 30 and not out["pending"])
         check("it cannot attack if it is still out of reach", not any("Scimitar" in ln for ln in out["lines"]) and not tracker.turn_used(state, "goblin#2")["action"])
         step = board.pump_step(c, state, a, rng=Fixed(15, 3))
-        check("pump: a creature the stage plays takes its turn and the tracker moves on",
-              step["kind"] == "turn" and step["who"] == "goblin#2" and enc["current_turn"] != "goblin#2")
+        check("pump: a creature the stage plays takes its turn, and the turn stays on it while the table sees it",
+              step["kind"] == "turn" and step["who"] == "goblin#2" and enc["current_turn"] == "goblin#2")
+        step = board.pump_step(c, state, a, rng=Fixed(15, 3))
+        check("pump: the next step ends that turn", step["kind"] == "turn" and step["who"] == "goblin#2" and enc["current_turn"] != "goblin#2")
         enc["current_turn"] = "boss"
         step = board.pump_step(c, state, a)
         check("pump: a creature the DM plays gets a prompt, once", step["kind"] == "dm" and "[combat]" in step["prompt"] and "encounter move boss" in step["prompt"]
@@ -242,6 +245,31 @@ def test_foes() -> None:
         state["active_encounter"]["monsters"]["goblin#1"]["hp"]["current"] = 0
         step = board.pump_step(c, state, a)
         check("pump: a creature that is down loses its turn", step["kind"] == "turn" and state["active_encounter"]["current_turn"] != "goblin#1")
+    with tempfile.TemporaryDirectory() as tmp:
+        c, state, a = setup(Path(tmp), at={"goblin#1": (8, 3)})
+        enc = state["active_encounter"]
+        enc["current_turn"] = "legolas"
+        sheet = character.load(c, "legolas")
+        sheet["hp"]["current"] = 0
+        character.save(c, "legolas", sheet)
+        step = board.pump_step(c, state, a, rng=Fixed(15))
+        saves = character.load(c, "legolas")["death_saves"]
+        check("pump: a downed party member rolls its death save and the turn passes",
+              step["kind"] == "turn" and any("death save: 15" in ln for ln in step["lines"]) and saves["successes"] == 1 and enc["current_turn"] != "legolas")
+        enc["current_turn"] = "legolas"
+        sheet = character.load(c, "legolas")
+        sheet["death_saves"] = {"successes": 3, "failures": 0}
+        character.save(c, "legolas", sheet)
+        step = board.pump_step(c, state, a, rng=Fixed(15))
+        check("pump: a stable party member skips with no roll", not any("death save" in ln for ln in step["lines"]) and enc["current_turn"] != "legolas")
+    with tempfile.TemporaryDirectory() as tmp:
+        c, state, a = setup(Path(tmp), at={"goblin#1": (8, 3)})
+        enc = state["active_encounter"]
+        enc["current_turn"] = "aragorn"
+        check("pump: a party member with a player is left alone", board.pump_step(c, state, a, absent=frozenset({"legolas"})) is None)
+        step = board.pump_step(c, state, a, absent=frozenset({"aragorn"}))
+        check("pump: a party member nobody plays is skipped, and the feed says why",
+              step["kind"] == "turn" and any("is away: turn skipped" in ln for ln in step["lines"]) and enc["current_turn"] != "aragorn")
     with tempfile.TemporaryDirectory() as tmp:
         c, state, a = setup(Path(tmp), at={"goblin#1": (3, 3)})
         a["control"] = {"goblin#1": "engine", "goblin#2": "engine", "boss": "dm"}

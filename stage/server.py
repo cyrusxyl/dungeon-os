@@ -182,7 +182,8 @@ class Stage:
                 out = board.answer(self.campaign_dir, state, a, False)
                 done = {"kind": "turn", "who": p["against"], "lines": out["lines"], "pending": bool(out["pending"])}
             else:
-                done = board.pump_step(self.campaign_dir, state, a, settings=settings)
+                absent = frozenset(c for c in a["units"] if c not in self.seats.owners or c in self.seats.away)
+                done = board.pump_step(self.campaign_dir, state, a, settings=settings, absent=absent)
             self.watch_reaction(a)
             return done
         try:
@@ -1061,6 +1062,7 @@ def create_app(
             fn(stage.seats, device, who, body)
         except SeatError as e:
             return error(str(e), 403)
+        stage.pump_due = True  # a seat changed: a turn that waited for an absent player may be skipped now
         await stage.broadcast()
         await stage.flush_intents()  # a player who leaves or goes away may have been the last one awaited
         return JSONResponse({"ok": True})
