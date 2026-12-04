@@ -5,7 +5,6 @@ Run from the repo root:  .venv/bin/python tests/test_difficulty.py
 
 from __future__ import annotations
 
-import json
 import shutil
 import sys
 import tempfile

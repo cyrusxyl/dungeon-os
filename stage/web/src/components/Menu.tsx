@@ -121,7 +121,7 @@ export function Menu({ data, onStarted, onChanged }: { data: MenuData; onStarted
       )}
       <div className="absolute inset-0 bg-gradient-to-b from-[var(--ink)]/40 via-transparent to-[var(--ink)]/90" aria-hidden="true" />
 
-      <main className="relative flex w-full max-w-md flex-col items-center gap-8 border-4 border-[var(--gold)] bg-[var(--panel)]/95 p-6 sm:p-8">
+      <main className="relative flex max-h-full w-full max-w-md flex-col items-center gap-6 overflow-y-auto border-4 border-[var(--gold)] bg-[var(--panel)]/95 p-6 sm:p-8">
         <header className="flex flex-col items-center gap-3 text-center">
           <h1 className="pixel-font text-xl leading-relaxed text-[var(--gold)] sm:text-2xl">DungeonOS</h1>
           <p className="text-lg text-[var(--dim)]">An AI dungeon master at a pixel table</p>
