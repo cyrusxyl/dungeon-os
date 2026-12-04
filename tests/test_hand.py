@@ -73,6 +73,19 @@ def test_listing() -> None:
               and spent["feature:Second Wind"]["why"] is None)
 
 
+def test_attack_without_reach_or_range() -> None:
+    print("hand: an attack with no reach and no range")
+    with tempfile.TemporaryDirectory() as tmp:
+        c, state, a = setup(Path(tmp), at={"goblin#1": (3, 3), "goblin#2": (9, 5)})
+        sheet = character.load(c, "aragorn")
+        sheet["weapons"].append({"name": "Crossbow, light", "item": "Crossbow, light", "attack_bonus": 4, "damage": "1d8+2",
+                                 "damage_type": "piercing", "properties": ["ammunition", "loading", "two-handed"], "equipped": True})
+        character.save(c, "aragorn", sheet)
+        odd = by_id(hand.listing(c, state, a, "aragorn")).get("attack:Crossbow, light")
+        check("the hand still builds, and the odd attack has no reach or range text", odd is not None and odd["text"] == "")
+        check("the DM prompt still builds", "Crossbow, light +4" in board.dm_prompt(c, state, a, "aragorn"))
+
+
 def test_odds_with_gear() -> None:
     print("hand: the odds count a +1 weapon")
     with tempfile.TemporaryDirectory() as tmp:
@@ -288,7 +301,7 @@ def test_paladin() -> None:
 
 
 if __name__ == "__main__":
-    for t in (test_listing, test_odds_with_gear, test_spells, test_actions, test_improvise, test_items, test_paladin):
+    for t in (test_listing, test_attack_without_reach_or_range, test_odds_with_gear, test_spells, test_actions, test_improvise, test_items, test_paladin):
         t()
     print(f"\n{PASS} passed, {FAIL} failed")
     raise SystemExit(1 if FAIL else 0)

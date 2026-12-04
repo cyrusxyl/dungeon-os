@@ -628,7 +628,7 @@ def dm_prompt(campaign_dir: Path, state: dict, a: dict, cid: str) -> str:
     near = ", ".join(f"{records.combatant(campaign_dir, state, p)['name']} ({p}) {arena.cheb(here, pos(a, p))} tiles, "
                      f"{records.health_band(records.combatant(campaign_dir, state, p))}" for p in standing_pcs(campaign_dir, state, a))
     attacks = "; ".join(f"{x['name']} +{x.get('bonus', 0)} " + ", ".join(e for e, _ in x["damage"])
-                        + (f" (reach {x['reach_ft']} ft)" if x.get("reach_ft") else f" (range {x['range_ft']} ft)") for x in rec["attacks"] if x["damage"])
+                        + (f" (reach {x['reach_ft']} ft)" if x.get("reach_ft") else f" (range {x['range_ft']} ft)" if x.get("range_ft") else "") for x in rec["attacks"] if x["damage"])
     walk = feet_left(state, rec)
     other = "; ".join(f"{x['name']} ({x['kind'] if x['kind'] != 'dm' else 'play it from the rules: ' + x.get('desc', '')[:90]})"
                       for x in rec.get("abilities", []) if abilities.available(rec, x) or x["kind"] == "dm")
