@@ -44,7 +44,8 @@ BASIC: list[dict] = [
 
 
 def _plain(name: str):
-    return lambda ctx: ([f"{ctx['cid']} uses {name}."], 1)
+    """A feature the engine does not play out: the line says what it does (the card's `info`), so the table knows."""
+    return lambda ctx: ([f"{ctx['cid']} uses {name}: {FEATURES[name]['info']}."], 1)
 
 
 def _second_wind(ctx: dict) -> tuple[list[str], int]:

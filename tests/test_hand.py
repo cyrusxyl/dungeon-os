@@ -303,6 +303,15 @@ def test_items() -> None:
               and hand.act(c, state, a, "aragorn", "pickup:item#2") == ["aragorn picks up Stone."])
 
 
+def test_features() -> None:
+    print("hand: a feature the engine does not play out says what it does")
+    from dnd_cli import actions
+    for name in ("Rage", "Channel Divinity", "Wild Shape", "Divine Sense"):
+        line = actions.FEATURES[name]["run"]({"cid": "aragorn"})[0][0]
+        check(f"{name}: the line carries its effect", line == f"aragorn uses {name}: {actions.FEATURES[name]['info']}." and len(line) > len(f"aragorn uses {name}."), line)
+    check("Rage names its bonus and its resistance", "resistance" in actions.FEATURES["Rage"]["run"]({"cid": "aragorn"})[0][0])
+
+
 def test_thrown() -> None:
     print("hand: a thrown weapon lies on the ground until it is picked up")
     with tempfile.TemporaryDirectory() as tmp:
@@ -373,7 +382,7 @@ def test_paladin() -> None:
 
 
 if __name__ == "__main__":
-    for t in (test_listing, test_attack_without_reach_or_range, test_odds_with_gear, test_spells, test_actions, test_improvise, test_items, test_thrown, test_paladin):
+    for t in (test_listing, test_attack_without_reach_or_range, test_odds_with_gear, test_spells, test_actions, test_improvise, test_items, test_features, test_thrown, test_paladin):
         t()
     print(f"\n{PASS} passed, {FAIL} failed")
     raise SystemExit(1 if FAIL else 0)
