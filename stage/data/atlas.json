@@ -1,0 +1,149 @@
+{
+  "_comment": "Tables of the atlas generator (stage/atlas.py, docs/design/atlas.md). A theme's axis table replaces the base table. A value that is not in the table is vetoed for that theme. Weights are relative.",
+  "sizes": {
+    "XS": {"radius": 1, "tier_cap": 1},
+    "S": {"radius": 2, "tier_cap": 2},
+    "M": {"radius": 3, "tier_cap": 3},
+    "L": {"radius": 5, "tier_cap": 4},
+    "XL": {"radius": 8, "tier_cap": 4},
+    "none": {"radius": 4, "tier_cap": 4}
+  },
+  "travel": "4 hours",
+  "difficulty_shift": {"Story": -1, "Normal": 0, "Hard": 1},
+  "tiers": {
+    "1": {"danger": "low", "target_cr": 0.25, "loot_cr": 1},
+    "2": {"danger": "low", "target_cr": 1, "loot_cr": 3},
+    "3": {"danger": "mid", "target_cr": 4, "loot_cr": 6},
+    "4": {"danger": "high", "target_cr": 8, "loot_cr": 11}
+  },
+  "tier_rules": {
+    "inhabitants": {"undead": {"min_tier": 2, "unless": ["crypt", "frozen", "blight", "marsh"]}},
+    "loot": {"hoard": {"per_tier": true}}
+  },
+  "neighbor_boost": 2,
+  "rules": [
+    {"if": {"hazard": "lava"}, "set": {"air": "heat"}},
+    {"if": {"hazard": "spores"}, "set": {"air": "spore haze"}}
+  ],
+  "base": {
+    "layout": {"rooms": 4, "cave": 2, "hub": 1, "gallery": 1, "maze": 1},
+    "size": {"small": 2, "medium": 4, "large": 2},
+    "hazard": {"none": 6, "water": 2, "rubble": 2, "pits": 1},
+    "inhabitants": {"none": 2, "vermin": 3, "goblins": 3, "bandits": 2, "cultists": 2, "undead": 1},
+    "light": {"torchlit": 4, "dim": 3, "dark": 2},
+    "air": {"still": 4, "draft": 3, "dripping": 2, "foul": 1},
+    "loot": {"sparse": 6, "cache": 3, "hoard": 1},
+    "secrets": {"0": 6, "1": 3, "2": 1},
+    "landmark": {"none": 6}
+  },
+  "landmarks": {
+    "ancient oak": "tree", "standing stones": "pillar", "sacred pool": "fountain", "shipwreck": "ruin",
+    "drowned tree": "tree", "hag hut": "house", "withered tree": "tree", "shadow obelisk": "pillar",
+    "mushroom tower": "tower", "underground lake": "water", "smugglers still": "fire", "bone throne": "bones",
+    "sunken bell": "tower", "ancient forge": "fire", "ore cart line": "boulder", "ice spire": "pillar",
+    "gilded altar": "altar", "brood mound": "bones", "giant statue": "statue"
+  },
+  "themes": {
+    "forest": {
+      "site": "forest", "share": 7, "outdoor": true,
+      "layout": {"glade": 6, "cave": 1}, "size": {"small": 2, "medium": 4, "large": 2},
+      "hazard": {"none": 6, "water": 2, "pits": 1}, "inhabitants": {"goblins": 4, "bandits": 3, "vermin": 3, "none": 2},
+      "light": {"daylit": 6, "dim": 1}, "air": {"still": 4, "draft": 3, "mist": 2},
+      "landmark": {"ancient oak": 4, "standing stones": 1, "sacred pool": 1, "none": 5}
+    },
+    "marsh": {
+      "site": "swamp", "share": 10, "outdoor": true,
+      "layout": {"glade": 6, "cave": 1}, "size": {"small": 2, "medium": 4, "large": 2},
+      "hazard": {"water": 6, "none": 3, "pits": 1}, "inhabitants": {"vermin": 4, "undead": 3, "goblins": 3, "none": 2},
+      "light": {"daylit": 5, "dim": 2}, "air": {"mist": 4, "still": 2, "foul": 2},
+      "landmark": {"drowned tree": 4, "hag hut": 1, "sacred pool": 1, "none": 5}
+    },
+    "shore": {
+      "site": "shore", "share": 6, "outdoor": true,
+      "layout": {"glade": 6, "cave": 1}, "size": {"small": 2, "medium": 4, "large": 2},
+      "hazard": {"water": 5, "none": 4, "rubble": 1}, "inhabitants": {"bandits": 4, "goblins": 3, "vermin": 3, "none": 2},
+      "light": {"daylit": 7}, "air": {"draft": 4, "mist": 3, "still": 2},
+      "landmark": {"shipwreck": 4, "standing stones": 1, "none": 5}
+    },
+    "blight": {
+      "site": "blight", "share": 5, "outdoor": true,
+      "layout": {"glade": 6, "cave": 1}, "size": {"small": 2, "medium": 4, "large": 2},
+      "hazard": {"none": 4, "pits": 2, "rubble": 2}, "inhabitants": {"undead": 5, "cultists": 3, "vermin": 2},
+      "light": {"moonlit": 6, "dark": 1}, "air": {"foul": 4, "mist": 3, "still": 2},
+      "landmark": {"withered tree": 4, "shadow obelisk": 2, "none": 4}
+    },
+    "fungal": {
+      "site": "crystal", "share": 7,
+      "layout": {"cave": 6, "hub": 1}, "size": {"small": 2, "medium": 4, "large": 3},
+      "hazard": {"spores": 5, "water": 2, "none": 3}, "inhabitants": {"myconids": 5, "duergar": 3, "vermin": 3, "none": 1},
+      "light": {"glowing": 6, "dark": 1}, "air": {"spore haze": 4, "dripping": 2, "still": 2},
+      "landmark": {"mushroom tower": 4, "underground lake": 1, "none": 4}
+    },
+    "cellar": {
+      "site": "dungeon", "share": 10,
+      "layout": {"rooms": 6, "maze": 1, "gallery": 1}, "size": {"small": 6, "medium": 3, "large": 1},
+      "hazard": {"none": 7, "water": 2, "rubble": 1}, "inhabitants": {"vermin": 4, "goblins": 3, "bandits": 3, "none": 2},
+      "light": {"torchlit": 5, "dim": 2}, "air": {"still": 4, "draft": 2, "dripping": 2, "foul": 2},
+      "landmark": {"smugglers still": 4, "none": 6}
+    },
+    "crypt": {
+      "site": "crypt", "share": 7,
+      "layout": {"rooms": 6, "gallery": 2, "hub": 1}, "size": {"small": 2, "medium": 4, "large": 2},
+      "hazard": {"none": 6, "rubble": 2, "pits": 2}, "inhabitants": {"undead": 6, "goblins": 2, "cultists": 3},
+      "light": {"dim": 5, "dark": 2, "torchlit": 1}, "air": {"still": 4, "dripping": 2, "foul": 3},
+      "loot": {"sparse": 4, "cache": 3, "hoard": 3},
+      "landmark": {"bone throne": 4, "none": 5}
+    },
+    "flooded": {
+      "site": "sewer", "share": 3,
+      "layout": {"rooms": 4, "gallery": 3, "maze": 1}, "size": {"small": 2, "medium": 4, "large": 2},
+      "hazard": {"water": 7, "none": 2}, "inhabitants": {"vermin": 5, "goblins": 3, "cultists": 2, "none": 1},
+      "light": {"torchlit": 4, "dim": 3}, "air": {"dripping": 4, "foul": 3, "mist": 2},
+      "landmark": {"sunken bell": 4, "underground lake": 2, "none": 4}
+    },
+    "forge": {
+      "site": "volcano", "share": 7,
+      "layout": {"rooms": 6, "hub": 2, "gallery": 2}, "size": {"medium": 3, "large": 5},
+      "hazard": {"lava": 6, "rubble": 2, "none": 2}, "inhabitants": {"duergar": 5, "cultists": 3, "goblins": 2},
+      "light": {"torchlit": 6, "glowing": 1}, "air": {"heat": 5, "draft": 2, "still": 1},
+      "loot": {"sparse": 4, "cache": 3, "hoard": 3},
+      "landmark": {"ancient forge": 5, "none": 4}
+    },
+    "mine": {
+      "site": "mine", "share": 8,
+      "layout": {"gallery": 6, "rooms": 2, "maze": 1}, "size": {"medium": 3, "large": 5},
+      "hazard": {"rubble": 4, "pits": 2, "water": 1, "none": 3}, "inhabitants": {"duergar": 4, "goblins": 3, "bandits": 3, "vermin": 1},
+      "light": {"torchlit": 5, "dim": 2, "dark": 1}, "air": {"draft": 3, "still": 3, "dripping": 2},
+      "landmark": {"ore cart line": 4, "none": 5}
+    },
+    "frozen": {
+      "site": "ice_cave", "share": 8,
+      "layout": {"cave": 6, "rooms": 1, "hub": 1}, "size": {"small": 2, "medium": 4, "large": 2},
+      "hazard": {"none": 4, "pits": 3, "water": 2}, "inhabitants": {"undead": 4, "goblins": 3, "bandits": 3, "vermin": 1},
+      "light": {"dim": 5, "dark": 2}, "air": {"mist": 4, "draft": 4, "still": 1},
+      "landmark": {"ice spire": 4, "none": 5}
+    },
+    "temple": {
+      "site": "temple", "share": 4,
+      "layout": {"rooms": 6, "hub": 3, "gallery": 1}, "size": {"medium": 3, "large": 5},
+      "hazard": {"none": 6, "pits": 2, "rubble": 1}, "inhabitants": {"cultists": 5, "undead": 3, "bandits": 2},
+      "light": {"torchlit": 5, "dim": 2}, "air": {"still": 5, "draft": 2},
+      "loot": {"sparse": 4, "cache": 3, "hoard": 3},
+      "landmark": {"gilded altar": 5, "none": 4}
+    },
+    "nest": {
+      "site": "lair", "share": 9,
+      "layout": {"cave": 6, "hub": 2}, "size": {"small": 2, "medium": 4, "large": 2},
+      "hazard": {"none": 5, "pits": 2, "rubble": 2}, "inhabitants": {"vermin": 5, "goblins": 3, "duergar": 2},
+      "light": {"dark": 5, "dim": 3}, "air": {"foul": 4, "still": 3, "dripping": 1},
+      "landmark": {"brood mound": 4, "none": 5}
+    },
+    "ruin": {
+      "site": "overgrown", "share": 10,
+      "layout": {"rooms": 6, "hub": 2, "maze": 1}, "size": {"small": 2, "medium": 4, "large": 2},
+      "hazard": {"none": 5, "rubble": 3, "water": 1, "pits": 1}, "inhabitants": {"goblins": 4, "bandits": 3, "undead": 2, "vermin": 2},
+      "light": {"torchlit": 4, "dim": 3}, "air": {"still": 4, "draft": 3, "mist": 1},
+      "landmark": {"giant statue": 4, "none": 5}
+    }
+  }
+}
