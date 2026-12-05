@@ -262,6 +262,10 @@ def visible(grid, x: int, y: int, radius: int = RADIUS) -> set[tuple[int, int]]:
 
 def generate(spec: dict, pois: list[dict]) -> dict:
     """A new site from its spec: layout, areas with depth, points of interest, party outside."""
+    if "atlas" in spec:  # a generated region (imported here: atlas imports this module)
+        from stage import atlas
+
+        return atlas.gen_region(spec, pois)
     theme = themes()[spec["theme"]]
     style = theme["style"]
     w, h = SIZES[style][spec["size"]]
@@ -462,6 +466,9 @@ def walk(site: dict, path: list[tuple[int, int]], roll=None) -> dict:
                 site["pois"][pid]["found"] = True
             result.update(stopped="poi", pois=new)
             break
+        if any(g["x"] == x and g["y"] == y for g in site.get("gates", ())):
+            result["stopped"] = "gate"  # the server asks the players whether to travel
+            break
         area = site["area_of"][y][x]
         if area >= 0 and area not in site["entered"]:
             site["entered"].append(area)
@@ -511,6 +518,12 @@ def site_name(site_id: str, site: dict) -> str:
 # only what the party has found.
 
 
+def atlas_note(kind: str, thing: dict) -> str:
+    from stage import atlas
+
+    return atlas.note(kind, thing)
+
+
 def _resume(site_id: str) -> str:
     return (f"Do not describe exits or passages: the players see the map and walk by themselves. "
             f"If you switch to an `@scene`, send `@explore {site_id}` when it is over.")
@@ -518,12 +531,14 @@ def _resume(site_id: str) -> str:
 
 def prompt_found(site_id: str, site: dict, poi_ids: list[str]) -> str:
     names = ", ".join(f"{title(p)} ({p})" for p in poi_ids)
-    return f"[explore] {site_name(site_id, site)}: the party sees {names}. Show what they find. {_resume(site_id)}"
+    loot = "".join(f" {title(p)}: {atlas_note('loot', site['pois'][p])}" for p in poi_ids if site["pois"][p].get("loot"))
+    return f"[explore] {site_name(site_id, site)}: the party sees {names}. Show what they find.{loot} {_resume(site_id)}"
 
 
 def prompt_wander(site_id: str, site: dict) -> str:
-    danger = site["spec"].get("danger", "none")
-    return (f"[explore] {site_name(site_id, site)}: a wandering encounter check hit (danger {danger}). "
+    spec = site["spec"]
+    note = f" {atlas_note('wander', spec)}" if "atlas" in spec else ""
+    return (f"[explore] {site_name(site_id, site)}: a wandering encounter check hit (danger {spec.get('danger', 'none')}).{note} "
             f"Run a wandering encounter, or show that nothing comes. {_resume(site_id)}")
 
 

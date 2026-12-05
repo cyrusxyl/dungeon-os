@@ -621,7 +621,13 @@ def _lead(campaign_dir: Path) -> str | None:
 
 
 def site_view(campaign_dir: Path, site_id: str, site: dict) -> dict:
-    return {**crawl.view(site_id, site), "lead": _lead(campaign_dir)}
+    return {**crawl.view(site_id, site), "lead": _lead(campaign_dir), "gates": maps.seen_gates(maps.all_maps(campaign_dir), site_id, site)}
+
+
+def reveal_seen_gates(campaign_dir: Path, site_id: str, site: dict) -> None:
+    """The places behind gates that the party sees now are written, and the map's viewers reload."""
+    if changed := maps.reveal_gates(campaign_dir, site_id, site):
+        beat.append(campaign_dir, [{"type": "map_updated", "map": changed}])
 
 
 async def png_response(render, *args, static: bool = False) -> Response:
@@ -1680,6 +1686,7 @@ def create_app(
             # The DM sent @explore before it set the site: arrive now.
             crawl.arrive(site)
             crawl.save(stage.campaign_dir, site_id, site)
+            reveal_seen_gates(stage.campaign_dir, site_id, site)
         return JSONResponse(site_view(stage.campaign_dir, site_id, site))
 
     async def exploring(request: Request):
@@ -1714,6 +1721,7 @@ def create_app(
                 return error("No known way there.", 400)
         result = crawl.walk(site, path)
         crawl.save(stage.campaign_dir, site_id, site)
+        reveal_seen_gates(stage.campaign_dir, site_id, site)
         if result["stopped"] == "poi":
             await stage.submit(crawl.prompt_found(site_id, site, result["pois"]))
         elif result["stopped"] == "wander":

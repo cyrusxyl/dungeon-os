@@ -136,7 +136,7 @@ The pairs are one to one. The atlas theme is then known from the site theme, so 
 - Both sides of an edge agree on the gate cell, because its position is a hash of the edge. No side reads the other.
 - When a gate cell is seen, the node behind it is revealed (see "Freeze").
 - Walking onto a gate offers the existing "Travel to ...?" confirm. The server then sends the existing `[map]` travel prompt. The DM stays in the loop, and the rule "looking is free" holds.
-- A DM beat `@explore <place-id>` makes the site if it does not exist and the place has a `spec`. This is the one new branch in the beat handler.
+- Entry puts the party on the entrance cell `<` of the new site, not on the gate it came through. A DM beat `@explore <place-id>` makes the site if it does not exist and the place has a `spec`. This is the one new branch in the beat handler.
 - The travel prompt must send the DM to `@explore`. Today `maps.travel_prompt()` (`stage/maps.py:217`) always says "show the arrival with `@scene {dest}`". For a place that has `spec["atlas"]` it must say `@explore {dest}`. Then the site is made on first entry. A place without `spec` keeps `@scene`.
 
 ## Pins
@@ -146,7 +146,7 @@ The pairs are one to one. The atlas theme is then known from the site theme, so 
 - A pin always survives the rules. A pin with a value that the theme vetoes is an error at the command.
 - A story place that must exist at a fixed spot and be visible is still `map place`.
 - A pin and a place on one `at`: the place wins. `map gen pin=` on an `at` that a place holds is refused with a warning. A later `map place` on the `at` of an unrevealed pin drops the pin with a warning.
-- `map gen` on a map that has places is allowed. The origin is the place at `[0, 0]`. If the map has no place there, `map gen` writes the start place `<map>-0_0` at `[0, 0]`. A node whose `at` is taken by a place is skipped: no region is made there. `map gen` also changes `mix` at an act change. It never rewrites a revealed node.
+- `map gen` on a map that has places is allowed. The origin is the place at `[0, 0]`. If the map has no place there, `map gen` writes the start place `<map>-0_0` at `[0, 0]`. A story place at the origin has no site with gates, so `map gen` shows its four neighbours at once. Pin and node numbers are plain integers, `-1` is allowed (`pin=2,-1:theme=forge`). The `n` prefix is only for place ids. `map gen size=XS..XL` sets the radius and tier cap for one map. `radius=` and `tier_cap=` win over it. A node whose `at` is taken by a place is skipped: no region is made there. `map gen` also changes `mix` at an act change. It never rewrites a revealed node.
 
 ## Spec keys
 

@@ -415,3 +415,16 @@ def gen_region(spec: dict, pois: list[dict] | None = None) -> dict:
         except (crawl.Retry, crawl.SiteError):
             continue
     raise crawl.SiteError("could not make this region; try another seed.")
+
+
+# -- what the DM is told -----------------------------------------------------
+
+
+def note(kind: str, thing: dict) -> str:
+    """A sentence for a prompt to the DM. `wander`: a spec; `loot`: a saved POI. It names no XP and no unfound thing."""
+    if kind == "loot":
+        return f"roll the loot with `uv run dnd-cli loot roll --kind {thing['loot']['kind']} --cr {thing['loot']['cr']}` (leave out --type)."
+    a = thing["atlas"]
+    cr = data()["tiers"][str(a["effective_tier"])]["target_cr"]
+    who = "no one lives here" if a["inhabitants"] == "none" else f"inhabitants: {a['inhabitants']}"
+    return f"Tier {a['effective_tier']}, {who}; a foe of about CR {cr:g} fits the party."

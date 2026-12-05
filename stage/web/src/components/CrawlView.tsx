@@ -27,6 +27,8 @@ export interface SiteView {
   pois: { id: string; name: string; x: number; y: number; url: string }[]
   tiles: { walls: number; floors: number; pattern: boolean }
   lead: string | null
+  /** The gates the party has seen, each with the place behind it. */
+  gates?: { dir: string; x: number; y: number; to: string; name: string; map: string }[]
 }
 
 const KEYS: Record<string, Facing> = {
@@ -206,6 +208,7 @@ export function CrawlView({ state, siteId, canAct }: { state: StageState; siteId
   const [px, py] = view.party
   const near = view.pois.filter((p) => Math.max(Math.abs(p.x - px), Math.abs(p.y - py)) <= 1)
   const onExit = px === view.entrance[0] && py === view.entrance[1]
+  const gate = view.gates?.find((g) => g.x === px && g.y === py)
   const act = (body: { kind: 'examine'; poi: string } | { kind: 'leave' }) =>
     canAct && postJson(`/api/site/${encodeURIComponent(siteId)}/act`, body)
 
@@ -224,13 +227,18 @@ export function CrawlView({ state, siteId, canAct }: { state: StageState; siteId
         <span className="pixel-font bg-black/60 px-2 py-1 text-[10px] text-[var(--gold)]">{view.name}</span>
         {!canAct && <span className="pixel-font bg-black/60 px-2 py-1 text-[8px] text-[var(--dim)]">The story goes on…</span>}
       </div>
-      {(near.length > 0 || onExit) && (
+      {(near.length > 0 || onExit || gate) && (
         <div className="absolute right-2 bottom-2 flex flex-wrap justify-end gap-2">
           {near.map((p) => (
             <Button key={p.id} size="sm" disabled={!canAct} onClick={() => act({ kind: 'examine', poi: p.id })} className="text-[10px]">
               Examine {p.name}
             </Button>
           ))}
+          {gate && (
+            <Button size="sm" disabled={!canAct} onClick={() => canAct && postJson('/api/map/travel', { map: gate.map, to: gate.to })} className="text-[10px]">
+              Travel to {gate.name}
+            </Button>
+          )}
           {onExit && (
             <Button size="sm" variant="outline" disabled={!canAct} onClick={() => act({ kind: 'leave' })} className="text-[10px]">
               Leave {view.name}

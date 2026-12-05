@@ -152,6 +152,26 @@ uv run dnd-cli map reveal sword-coast cloakwood
 - **The place id is the location id.** `@scene chapel-of-ilmater` moves the party marker there and writes the location in `state.json` for you. A site's id is its place id too.
 - Icons: `uv run dnd-cli map options`. Check the whole map, hidden places too: `uv run dnd-cli map show`.
 
+### Generated worlds: `map gen`
+
+For a world that fills itself in, let the stage make the regions. You lead with the story and pin what matters. Regions are not on the map until the party sees their gate. A region's site is made the first time the party enters it.
+
+```bash
+uv run dnd-cli map gen wilds mix=forest:4,marsh:2,ruin:1 seed=7
+uv run dnd-cli map gen wilds pin=2,-1:name=Skullgate,theme=forge,layout=hub,inhabitants=duergar
+uv run dnd-cli map gen wilds mix=fungal:3,crypt:1 travel=6_hours
+```
+
+- The first `map gen` writes the start place `<map>-0_0`. Start the party with `@explore <map>-0_0`. On a map that already has places, the place at the origin stays. It has no gates, so its four neighbours show at once.
+- Size: the campaign size (XS to XL) sets how far the world reaches (`radius`) and how hard it gets (`tier_cap`). Give `size=`, `radius=` or `tier_cap=` to change one map. `radius=0` has no end.
+- `mix=<theme>:<weight>,...` sets the share of each theme for regions that are not shown yet. Themes: `forest` `marsh` `shore` `blight` `fungal` `cellar` `crypt` `flooded` `forge` `mine` `frozen` `temple` `nest` `ruin`. Change the mix at an act change. It never changes a region that is already shown.
+- `pin=<cx>,<cy>:key=value,...` fixes a node before it shows. `cx` is east and `cy` is south, from the start place; they can be negative (`pin=2,-1:...`). Keys: `name` `theme` `layout` `size` `hazard` `inhabitants` `light` `air` `loot` `secrets` `landmark`. A pin that the theme does not allow is refused with the allowed values. A pin never shows on the players' map. A place you add on a pinned spot wins and drops the pin. You cannot pin a node that is already shown.
+- `travel=` is the time of one step between regions. It is less than a day. `map route` can change one route.
+- Place ids are `<map>-<cx>_<cy>`, with `n` for a minus (`wilds-3_n2`). The id shows an offset only. Name a place with a pin before it shows. After it shows, its name is final.
+- The `[map] The party travels ...` message for a generated place tells you to start the site with `@explore <place-id>`. Do that, and do not describe the layout.
+- `[explore]` messages in a generated region add the tier, the inhabitants and a target CR. Use them to pick the encounter. The stage checks the XP budget when the fight starts. A found loot POI tells you the `loot roll --kind ... --cr ...` to run. Leave out `--type`.
+- Check the settings and the pins: `uv run dnd-cli map show <map>`.
+
 ## Sites: dungeons and buildings
 
 A site is a generated floor plan that the players walk through by themselves. You set it once, with its points of interest (POI). The stage does the walking, the fog, and the wandering-monster checks, and calls you only when something happens.
@@ -178,7 +198,7 @@ uv run dnd-cli site set sunless-citadel name=Sunless_Citadel theme=crypt size=me
 - `wandering encounter check hit`: run an encounter that fits the place, or show that nothing comes.
 - `examines <poi>`: show what a closer look gives.
 - `leaves by the entrance`: show where they go next with `@scene`.
-- `[map] The party travels ...`: run the journey (roll for encounters on the way), then show the arrival with the `@scene` it names.
+- `[map] The party travels ...`: run the journey (roll for encounters on the way), then show the arrival with the `@scene` (or, for a generated region, the `@explore`) it names.
 
 ## Fights on a board
 
