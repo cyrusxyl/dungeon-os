@@ -70,6 +70,10 @@ def test_gen_command() -> None:
               and maps.gen(c, "t2", ["travel=90m"])["gen"]["travel"] == "90m")
         for bad in ("1_day", "2_days", "36_hours", "soon"):
             check(f"travel={bad} is refused", bool(err(lambda: maps.gen(c, "t3", [f"travel={bad}"]))))
+        check("cluster is off by default and is stored when given", "cluster" not in maps.load(c, "wilds")["gen"]
+              and maps.gen(c, "wilds", ["cluster=2.5"])["gen"]["cluster"] == 2.5 and maps.gen(c, "wilds", ["cluster=0"])["gen"]["cluster"] == 0)
+        for bad in ("cluster=11", "cluster=-1", "cluster=lots"):
+            check(f"{bad} is refused", bool(err(lambda: maps.gen(c, "wilds", [bad]))))
         m = maps.gen(c, "mixed", ["mix=forest:4,shore:2"])
         check("mix is stored as weights", m["gen"]["mix"] == {"forest": 4.0, "shore": 2.0})
         before = json.dumps(m["places"])

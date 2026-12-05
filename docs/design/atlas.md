@@ -48,7 +48,7 @@ Place ids are `<map>-<cx>_<cy>`. A negative number takes the prefix `n`, as in `
 1. **A generated node is not a hidden place.** The handoff makes every node a hidden place. This design writes a place only when the party first sees its gate. Before that, the node does not exist in `places`. The map file then holds nothing secret about unrevealed nodes in `places`. The hidden state and its leak risk are gone. A story place that the DM wants hidden still uses `map place hidden=yes`, as today. The owner accepted this on 2026-12-03.
 2. **No value noise for themes.** The theme of a node is a weighted draw from `gen.mix`. The draw uses a seeded hash of the node. A uniform hash makes the shares exact, so rank equalization is not needed. The old `themeAt` decision tree is not ported. This also removes the "no frozen or outdoor themes far from the start" fault, because the tree is gone.
 
-Regions of one theme do not cluster in step 1. Step 4 adds an optional neighbor-bias pass: the weight of a theme rises with the number of revealed neighbours of that theme. It is off by default.
+Regions of one theme do not cluster by default. `map gen cluster=<0 to 10>` turns on the neighbour bias (step 4). The weight of a theme in the draw is its mix weight times `1 + cluster × n`, where `n` is the number of revealed neighbours of that theme. `cluster` is stored in `map["gen"]` and is off (0) by default. With it off, the shares are the mix.
 
 ## Layout and generator reuse
 

@@ -81,10 +81,15 @@ def default_mix() -> dict[str, int]:
     return {name: t["share"] for name, t in data()["themes"].items()}
 
 
-def theme_at(seed: int, node: Node, mix: dict) -> str:
-    """A weighted draw from the mix. A hash of the node makes the shares exact over many nodes."""
+def theme_at(seed: int, node: Node, mix: dict, near: list[str] | None = None, cluster: float = 0) -> str:
+    """A weighted draw from the mix. A hash of the node makes the shares exact over many nodes.
+
+    `cluster` above 0 is the optional neighbour bias: the weight of a theme grows by `cluster` for each revealed
+    neighbour (`near`, their themes) that has it. It is off by default, and then the shares are the mix.
+    """
     names = [t for t, w in mix.items() if w > 0]
-    return random.Random(f"{seed}:theme:{_key(node)}").choices(names, [mix[t] for t in names])[0]
+    weights = [mix[t] * (1 + cluster * (near or []).count(t)) for t in names]
+    return random.Random(f"{seed}:theme:{_key(node)}").choices(names, weights)[0]
 
 
 # -- recipe: the nine axes -------------------------------------------------
@@ -145,15 +150,16 @@ def check_pin(theme: str, tier: int, pin: dict) -> None:
 def make_spec(gen: dict, node: Node, difficulty: str = DEFAULT_DIFFICULTY, neighbors: list[dict] | None = None) -> dict:
     """The spec of the place at a node: a site spec for `crawl`, with the atlas data under `spec["atlas"]`.
 
-    `gen` is the map's gen block. `neighbors` are the `atlas` dicts of the revealed neighbours.
+    `gen` is the map's gen block. `neighbors` are the specs of the revealed neighbours.
     """
     seed = gen["seed"]
     pin = dict(gen.get("pins", {}).get(_key(node), {}))
-    theme = pin.get("theme") or theme_at(seed, node, check_mix(gen.get("mix") or default_mix()))
+    near = [theme_of_site(n["theme"]) for n in neighbors or []]
+    theme = pin.get("theme") or theme_at(seed, node, check_mix(gen.get("mix") or default_mix()), near, gen.get("cluster", 0))
     if theme not in data()["themes"]:
         raise crawl.SiteError(f"pin: no theme {theme!r}. Themes: {', '.join(data()['themes'])}.")
     base, tier = tier_of(node, gen["tier_cap"], difficulty)
-    recipe = roll_recipe(seed, node, theme, tier, pin, neighbors)
+    recipe = roll_recipe(seed, node, theme, tier, pin, [n["atlas"] for n in neighbors or []])
     spec = {
         "theme": data()["themes"][theme]["site"],
         "size": recipe["size"],
