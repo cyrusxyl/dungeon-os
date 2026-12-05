@@ -152,7 +152,8 @@ The pairs are one to one. The atlas theme is then known from the site theme, so 
 
 `crawl.build()` raises on a token key that it does not know. It keeps extra keys that are already stored in a spec, because it starts from `dict(current)`. So the DM tokens of `site set` stay as they are: `theme`, `size`, `seed`, `danger`, `name`, `poi`. The atlas stores its data under one key:
 
-- `spec["atlas"] = {node: [cx, cy], tier, effective_tier, layout, hazard, light, air, inhabitants, loot, secrets, landmark}`.
+- `spec["atlas"] = {world, node: [cx, cy], exits, tier, effective_tier, layout, hazard, light, air, inhabitants, loot, secrets, landmark}`.
+- `world` is the world seed (it fixes the gate cells). `exits` are the sides that lead to a node in bounds, so `crawl.generate` reads only the spec.
 - `theme`, `size`, `seed` and `danger` of the site spec are set from the atlas values, so every existing reader keeps working. `danger` comes from the effective tier.
 - `site show` and `site preview` print the `atlas` key. A test checks that `build()` keeps it on `--change`.
 - No new DM token is needed for step 3.
