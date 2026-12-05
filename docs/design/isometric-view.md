@@ -2,7 +2,7 @@
 
 Plan to draw the stage and the combat arena in a 2:1 isometric view. One renderer draws both. This file holds the decisions, the geometry, the data, and the work in order. A new session can build from this file alone.
 
-## Status (2026-10-17): built, not committed
+## Status (2026-10-17): built and committed
 
 All six steps are built. The old prototype files (`bands.js`, `rooms.js`) are ported (`stage/web/src/lib/props.ts`, `iso.ts`, `stage/rooms.py`) and are deleted. Where the build differs from the plan, the owner agreed in this session:
 
@@ -24,7 +24,7 @@ The prototypes ran as browser demos (artifacts). They used the real game art. Th
 ## Goal
 
 - The arena and the scene use one view: 2:1 isometric, 45 degrees, from above.
-- The art does not change. The view uses the LPC tiles, the LPC actor sprites, the DCSS monsters and the existing props. It transforms them.
+- The art does not change. The view uses the LPC tiles, the LPC actor sprites, the DCSS monsters and the existing props. It transforms them. The GL base layer is a second look for terrain and walls. It is behind a preference. The 2D view stays the fallback.
 - Room shapes are made by code. The DM does not have to describe the shape.
 - The server rules do not change. Walking, sight, reach and cover stay in Python (`stage/arena.py`, `stage/board.py`). Only the drawing and the room data change.
 - A fight starts in the same room as the scene. The party stays on its tiles. This closes "Return" in `combat-board.md`.
@@ -36,9 +36,9 @@ The prototypes ran as browser demos (artifacts). They used the real game art. Th
 3. **One renderer** for the scene and the arena. A scene is a small room grid with props. Combat adds overlays.
 4. **Walls** are blocks: a top cap and two sheared faces. Wall decor (window, fireplace, tapestry, sign) is sheared onto the wall face.
 5. **Props** use one method: bands. See "Prop poses". The pose of every prop is in `stage/data/prop_poses.json`.
-6. **Shading** is fixed for every prop: side 0.62, top 1.22, slab 0.6. There are no shading settings.
+6. **Shading** is fixed for every prop: side 0.62, top 1.22, slab 0.6. The 2D renderer has no shading settings. The GL base layer (atlas step 5) has its own lights, set by the region recipe.
 7. **Room shapes** come from code with a seed. Rooms have a random size and a random orientation. A theme sets the odds. The DM can still ask with a new word `shape=`.
-8. **Scope:** the dungeon crawl view (`CrawlView.tsx`, `stage/crawl.py`) is not in this plan.
+8. **Scope:** The crawl view is in `atlas.md`. The owner approved a procedural top-down crawl view on 2026-12-03.
 9. **Do not commit** until the owner asks.
 
 ## Reference demos
@@ -169,6 +169,17 @@ None block step 1 to 3. Decide these when you reach them:
 - The theme odds table above is a proposal.
 - Doors: the plan puts a door near each start zone. The owner has not confirmed.
 - Large monsters from DCSS draw upright at scale 2. A very large creature may need a footprint of more than one cell. The current board already handles sizes (`stage/data/sizes.json`). Keep the same footprints.
+
+## GL base layer
+
+Preference `gl` (Settings, Gameplay). It is off by default and it is per device. The design is in `atlas.md`, step 5.
+
+- GL draws terrain and walls only. It draws them once, into the base canvas that `buildBase` makes. The 2D path stays: if WebGL2 is missing, the context is lost, or a base takes longer than 400 ms, the view draws the 2D base.
+- Props and sprites stay in the depth-sorted `Thing` list. The cut walls stay rims, so they still draw in depth order with the units.
+- Fog (`style.dim`) is copied: a dimmed cell gets the same shade as in 2D.
+- The look comes from the site theme (`view.theme`). Its table is `stage/web/src/lib/glLooks.ts`. A coarse pointer (a phone) draws at 1x.
+- Scene rooms (`view.room`) keep the 2D tiles: their art is a sheet, not a theme.
+- Code: `glMesh.ts` (the triangles, no DOM), `glLooks.ts` (the looks), `glBase.ts` (WebGL, the cache, the fallbacks). Checks: `check/gl.check.ts` and the `gl_base` step of `tests/visual_arena.py`.
 
 ## Do not
 

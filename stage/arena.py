@@ -624,7 +624,7 @@ def _in_room(spec: dict, source: dict, party_ids: list[str], foe_ids: list[str])
     ignored = [k for k in ("shape", "size", "orient", "layout") if k in spec and not (k == "layout" and spec[k] == "open")]
     a.update(
         spec={**spec, "shape": "scene", "size": "scene", "orient": 0, "layout": "open", "ignored": ignored, "source": source["kind"],
-              "source_id": source["id"], "decor": source["decor"]},
+              "source_id": source["id"], "decor": source["decor"], "theme": source.get("theme")},
         look=source["look"], starts={"party": [list(p) for p in party], "foes": [list(p) for p in foes]},
         units={}, seen=["0" * w for _ in range(h)], room=room, scene_spec=source["scene_spec"])
     return a
@@ -781,7 +781,7 @@ def generate(spec: dict, source: dict, n_party: int = 2, n_foes: int = 3, party_
             continue
         a.update(
             spec={**spec, "shape": now, "size": used["size"], "orient": used["orient"], "source": source["kind"], "source_id": source["id"],
-                  "decor": source["decor"]},
+                  "decor": source["decor"], "theme": source.get("theme")},
             look=source["look"], starts={"party": [list(p) for p in party], "foes": [list(p) for p in foes]},
             units={}, seen=["0" * w for _ in range(h)])
         return a

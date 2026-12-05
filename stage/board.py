@@ -608,7 +608,7 @@ def view(campaign_dir: Path, state: dict, arena_id: str, a: dict, settings: dict
         "id": arena_id, "w": a["w"], "h": a["h"], "shape": a["spec"].get("shape", "rect"), "room": a.get("room"), "light": a["spec"]["light"],
         "grid": ["".join(c if known(x, y) else " " for x, c in enumerate(row)) for y, row in enumerate(a["grid"])],
         "visible": ["".join("1" if (x, y) in vis else "0" for x in range(a["w"])) for y in range(a["h"])] if fog else None,
-        "hazard": "water" if a["spec"]["decor"] == "forest" else "lava",
+        "hazard": "water" if a["spec"]["decor"] == "forest" else "lava", "theme": a["spec"].get("theme"),
         "tiles": arena.look_counts(a["look"]),
         "props": [{"id": p["id"], "kind": p["kind"], "x": p["x"], "y": p["y"]} for p in a["props"] if known(p["x"], p["y"])],
         "items": [{"id": i["id"], "name": i["name"], "x": i["x"], "y": i["y"], **({"dropped": True} if i.get("dropped") else {})} for i in a["items"] if known(i["x"], i["y"])],
