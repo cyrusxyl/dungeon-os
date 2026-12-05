@@ -40,7 +40,7 @@ class SiteError(ValueError):
     """A bad site spec. The message says how to fix it."""
 
 
-class _Retry(Exception):
+class Retry(Exception):
     """A generator attempt failed; try the next sub-seed."""
 
 
@@ -160,7 +160,7 @@ def _gen_building(rng: random.Random, w: int, h: int):
             line = y + s
             options = [(xx, line) for xx in range(x + 1, x + nw) if grid[line - 1][xx] == FLOOR and grid[line + 1][xx] == FLOOR]
         if not options:
-            raise _Retry
+            raise Retry
         dx, dy = rng.choice(options)
         grid[dy][dx] = DOOR
         for kid in node["kids"]:
@@ -179,12 +179,12 @@ def _gen_building(rng: random.Random, w: int, h: int):
     return grid, areas, (ex, h - 1)
 
 
-def _gen_cave(rng: random.Random, w: int, h: int):
-    """Cellular automaton; keep the largest region; areas grow from spread-out seeds."""
+def _gen_cave(rng: random.Random, w: int, h: int, wall: float = 0.45):
+    """Cellular automaton (`wall` is the share of wall cells at the start); keep the largest region; areas grow from spread-out seeds."""
     grid = _blank(w, h)
     for yy in range(1, h - 1):
         for xx in range(1, w - 1):
-            grid[yy][xx] = WALL if rng.random() < 0.45 else FLOOR
+            grid[yy][xx] = WALL if rng.random() < wall else FLOOR
     for _ in range(5):
         nxt = _blank(w, h)
         for yy in range(1, h - 1):
@@ -200,13 +200,21 @@ def _gen_cave(rng: random.Random, w: int, h: int):
             done |= region
             regions.append(region)
     if not regions:
-        raise _Retry
+        raise Retry
     keep = max(regions, key=len)
     if len(keep) < 0.3 * (w - 2) * (h - 2):
-        raise _Retry
+        raise Retry
     for xx, yy in floors:
         if (xx, yy) not in keep:
             grid[yy][xx] = WALL
+    areas = grow_areas(rng, grid, keep)
+    start = max(areas, key=lambda a: a["cy"])
+    return grid, areas, _center(start)
+
+
+def grow_areas(rng: random.Random, grid, keep: set[tuple[int, int]]) -> list[dict]:
+    """Split the floor cells `keep` into areas that grow from spread-out seeds."""
+    h, w = len(grid), len(grid[0])
     cells = sorted(keep)
     seeds = [rng.choice(cells)]
     count = max(5, min(14, len(cells) // 70))
@@ -221,9 +229,7 @@ def _gen_cave(rng: random.Random, w: int, h: int):
             if n in keep and n not in owner:
                 owner[n] = owner[(cx, cy)]
                 queue.append(n)
-    areas = [{"cells": [c for c in cells if owner.get(c) == i], "cx": s[0], "cy": s[1]} for i, s in enumerate(seeds)]
-    start = max(areas, key=lambda a: a["cy"])
-    return grid, areas, _center(start)
+    return [{"cells": [c for c in cells if owner.get(c) == i], "cx": s[0], "cy": s[1]} for i, s in enumerate(seeds)]
 
 
 GENERATORS = {"rooms": _gen_rooms, "building": _gen_building, "cave": _gen_cave}
@@ -263,7 +269,7 @@ def generate(spec: dict, pois: list[dict]) -> dict:
         rng = random.Random(f"{spec['seed']}:{attempt}")
         try:
             grid, areas, entrance = GENERATORS[style](rng, w, h)
-        except _Retry:
+        except Retry:
             continue
         ex, ey = entrance
         grid[ey][ex] = EXIT
@@ -274,6 +280,13 @@ def generate(spec: dict, pois: list[dict]) -> dict:
         break
     else:
         raise SiteError("could not make this layout; try another seed=.")
+    return finish(spec, grid, areas, entrance, dist, pois)
+
+
+def finish(spec: dict, grid: list[list[str]], areas: list[dict], entrance: tuple[int, int], dist: dict, pois: list[dict]) -> dict:
+    """The site dict of a layout: areas with depth, the party outside, the points of interest placed."""
+    h, w = len(grid), len(grid[0])
+    ex, ey = entrance
     area_of = [[-1] * w for _ in range(h)]
     for i, a in enumerate(areas):
         for cx, cy in a["cells"]:
