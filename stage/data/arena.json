@@ -1,5 +1,5 @@
 {
-  "_comment": "Combat arena data (see docs/design/combat-board.md and stage/arena.py). decor: the props a theme draws from. scene_looks: the site theme whose walls an arena takes for a scene template (the floor stays the scene's own LPC floor). open_templates: scene templates with no walls (an arena at the edge of trees). darkvision_ft: the darkvision of a race word (the longest match wins); a character without one sees only by light. styles: the weights of the foe planner (stage/foes.py). A creature with only ranged attacks plays as a skirmisher. shapes: the odds of each room shape by theme, as weights (see docs/design/isometric-view.md); a theme with no table uses `default`. blocks: the look and the density of the blocks of a room by theme (see docs/design/blocks.md): `skin` is `flat` (a color of `colors`), `wall` (the wall tile on the sides and top) or `floor` (the wall tile on the sides, the floor tile on top); `density` is the floor cells for each block.",
+  "_comment": "Combat arena data (see docs/design/combat-board.md and stage/arena.py). decor: the props a theme draws from. scene_looks: the site theme whose walls an arena takes for a scene template (the floor stays the scene's own LPC floor). open_themes: site themes with no walled shell (an outdoor site). open_templates: scene templates with no walls (an arena at the edge of trees). darkvision_ft: the darkvision of a race word (the longest match wins); a character without one sees only by light. styles: the weights of the foe planner (stage/foes.py). A creature with only ranged attacks plays as a skirmisher. shapes: the odds of each room shape by theme, as weights (see docs/design/isometric-view.md); a theme with no table uses `default`. blocks: the look and the density of the blocks of a room by theme (see docs/design/blocks.md): `skin` is `flat` (a color of `colors`), `wall` (the wall tile on the sides and top) or `floor` (the wall tile on the sides, the floor tile on top); `density` is the floor cells for each block.",
   "decor": {
     "tavern": {
       "obstacles": [
@@ -75,8 +75,12 @@
     "manor": "tavern",
     "tower": "tavern",
     "forest": "forest",
-    "overgrown": "forest"
+    "overgrown": "forest",
+    "swamp": "forest",
+    "shore": "forest",
+    "blight": "forest"
   },
+  "open_themes": ["forest", "swamp", "shore", "blight"],
   "scene_looks": {
     "tavern": "tavern",
     "inn_room": "tavern",
@@ -175,7 +179,10 @@
     "sewer": {"hall": 4, "l": 2, "twin": 2, "zigzag": 2, "dogleg": 2},
     "mine": {"hall": 3, "dogleg": 2, "zigzag": 2, "cave": 3},
     "forest": {"ellipse": 4, "blob": 3, "cave": 3},
-    "overgrown": {"ellipse": 4, "blob": 3, "cave": 3}
+    "overgrown": {"ellipse": 4, "blob": 3, "cave": 3},
+    "swamp": {"ellipse": 4, "blob": 3, "cave": 3},
+    "shore": {"ellipse": 4, "blob": 3, "cave": 3},
+    "blight": {"ellipse": 4, "blob": 3, "cave": 3}
   },
   "blocks": {
     "default": {"skin": "flat", "density": 39, "colors": ["#7b8190", "#6c7b92", "#8c7f70", "#62706a"]},
@@ -192,6 +199,9 @@
     "cave": {"skin": "flat", "density": 24, "colors": ["#7a6a55", "#6a6f5c", "#8a7a62", "#5e5a52"]},
     "overgrown": {"skin": "flat", "density": 36, "colors": ["#6f7a5e", "#7a7f6a", "#5f6b58", "#85806a"]},
     "forest": {"skin": "flat", "density": 42, "colors": ["#6f7a5e", "#7a7f6a", "#5f6b58", "#85806a"]},
+    "swamp": {"skin": "flat", "density": 42, "colors": ["#5f6b4a", "#6a6f52", "#4f5b44", "#756f55"]},
+    "shore": {"skin": "flat", "density": 42, "colors": ["#a89878", "#8f8a78", "#b5a585", "#7d7a6a"]},
+    "blight": {"skin": "flat", "density": 36, "colors": ["#5a5560", "#4a4a52", "#665c58", "#3f3f48"]},
     "volcano": {"skin": "flat", "density": 27, "colors": ["#5a4a48", "#4a4a55", "#6a4a40", "#3f3f48"]}
   },
   "darkvision_ft": {

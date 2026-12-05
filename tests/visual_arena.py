@@ -30,7 +30,7 @@ import websockets  # noqa: E402
 
 from dnd_cli import character  # noqa: E402
 from dnd_cli.combat import tracker  # noqa: E402
-from stage import arena, beat, board  # noqa: E402
+from stage import arena, atlas, beat, board  # noqa: E402
 from stage.server import create_app  # noqa: E402
 from test_rules import campaign, fight  # noqa: E402
 from visual_roll_window import Page, check, click_starting, free_port  # noqa: E402
@@ -224,6 +224,32 @@ async def dark_room(page: Page, c: Path, arena_id: str) -> None:
     check("a fight in the dark: part of the map is blank and the board still shows", json.loads(view)["blank"] > 0 and await page.eval("Boolean(document.querySelector('canvas'))"))
 
 
+async def theme_gallery(page: Page, c: Path, arena_id: str) -> None:
+    """The tile sheet of every atlas theme as the server serves it (wall row, floor row, door row): one screenshot each."""
+    for name, t in atlas.data()["themes"].items():
+        a = arena.load(c, arena_id)
+        a["look"] = arena.look_of(t["site"])
+        arena.save(c, arena_id, a)
+        js = f"""new Promise(res => {{
+          const img = new Image();
+          img.onload = () => {{
+            const cv = document.createElement('canvas'); cv.width = img.width; cv.height = img.height;
+            const g = cv.getContext('2d'); g.drawImage(img, 0, 0);
+            const row = y => {{ const d = g.getImageData(0, y, img.width, 32).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++; return n; }};
+            document.getElementById('theme-shot')?.remove();
+            img.id = 'theme-shot'; img.style.cssText = 'position:fixed;left:20px;top:20px;z-index:99;background:#222;image-rendering:pixelated;width:' + img.width * 4 + 'px';
+            document.body.append(img);
+            res(JSON.stringify({{walls: row(0), floors: row(32)}}));
+          }};
+          img.src = '/asset/arena/{arena_id}.png?theme={name}';
+        }})"""
+        pixels = json.loads(await page.eval(js))
+        await asyncio.sleep(0.3)
+        await page.shot(f"arena-theme-{name}")
+        check(f"the {name} look ({t['site']}) draws wall and floor tiles", pixels["walls"] > 500 and pixels["floors"] > 500, str(pixels))
+    await page.eval("document.getElementById('theme-shot')?.remove()")
+
+
 async def phone_checks(page: Page, c: Path, arena_id: str) -> None:
     """A room in the isometric view is wider than a phone: the board shrinks to 3/4 at most, then scrolls inside its own box (the page never scrolls sideways)."""
     await page.call("Emulation.setDeviceMetricsOverride", width=360, height=740, deviceScaleFactor=2, mobile=True)
@@ -292,6 +318,7 @@ def main() -> int:
                 await foe_turns(page, c, arena_id)
                 await aim_checks(page, c, arena_id)
                 await dark_room(page, c, arena_id)
+                await theme_gallery(page, c, arena_id)
                 await phone_checks(page, c, arena_id)
         asyncio.run(run())
     finally:
