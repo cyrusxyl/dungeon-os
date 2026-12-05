@@ -272,13 +272,17 @@ def test_secrecy_api() -> None:
             see_gates(c, "wilds-0_0", real, ["e"])
             status, body = await api(app, "POST", "/api/site/wilds-0_0/move", {"dir": "up"})
             status, body = await api(app, "GET", "/api/site/wilds-0_0")
-            check("a seen gate shows its place id", any(g["dir"] == "e" and g["to"] == "wilds-1_0" for g in body["gates"]) if status == 200 else False, str(body.get("gates")))
+            check("a seen gate shows its place id", any(g["dir"] == "e" and g["to"] == "wilds-1_0" and g["map"] == "wilds" for g in body["gates"]) if status == 200 else False, str(body.get("gates")))
             check("only seen gates show", all(real["seen"][g["y"]][g["x"]] == "1" for g in body["gates"]) and len(body["gates"]) <= len(real["gates"]))
             clean(body, "the site with a seen gate")
             status, body = await api(app, "GET", "/api/map/wilds")
             ids = {p["id"] for p in body["places"]}
             check("the map shows the node behind the seen gate and no other", ids == {"wilds-0_0", "wilds-1_0"}, str(ids))
             clean(body, "the map after a reveal")
+            status, body = await api(app, "POST", "/api/map/travel", {"map": "wilds", "to": "wilds-1_0"})
+            check("the gate's travel confirm sends the travel prompt with @explore", status == 200 and sent and "`@explore wilds-1_0`" in sent[-1], str(sent[-1:]))
+            status, body = await api(app, "POST", "/api/map/travel", {"map": "wilds", "to": "wilds-0_1"})
+            check("a node that is not shown cannot be travelled to", status == 400)
 
         asyncio.run(routes())
 

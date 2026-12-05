@@ -250,7 +250,7 @@ def _pin(g: dict, m: dict, difficulty_name: str, value: str) -> tuple[str, dict 
     try:
         cx, cy = (int(v) for v in where.split(","))
     except ValueError as e:
-        raise MapError(f"pin={value}: write pin=<cx>,<cy>:name=...,theme=... for example pin=2,n1:theme=forge.") from e
+        raise MapError(f"pin={value}: write pin=<cx>,<cy>:name=...,theme=... for example pin=2,-1:theme=forge.") from e
     key = f"{cx},{cy}"
     if not atlas.in_bounds((cx, cy), g["radius"]):
         raise MapError(f"pin={value}: the node {key} is outside the radius {g['radius']}.")
@@ -367,7 +367,7 @@ def reveal_gates(campaign_dir: Path, site_id: str, site: dict) -> str | None:
 
 
 def seen_gates(found: dict[str, dict], site_id: str, site: dict) -> list[dict]:
-    """The gates the party has seen, each with the place behind it. Never an unseen gate."""
+    """The gates the party has seen, each with the place behind it and its map. Never an unseen gate."""
     a, map_id = site["spec"].get("atlas"), find_place(found, site_id)
     if not a or not map_id:
         return []
@@ -377,5 +377,5 @@ def seen_gates(found: dict[str, dict], site_id: str, site: dict) -> list[dict]:
         at = [2 * (a["node"][0] + dx), 2 * (a["node"][1] + dy)]
         to = next((pid for pid, p in places.items() if p["at"] == at and p["known"]), None)
         if to and site["seen"][gate["y"]][gate["x"]] == "1":
-            out.append({**gate, "to": to})
+            out.append({**gate, "to": to, "name": places[to]["name"], "map": map_id})
     return out
