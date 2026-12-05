@@ -154,7 +154,7 @@ def make_spec(gen: dict, node: Node, difficulty: str = DEFAULT_DIFFICULTY, neigh
     """
     seed = gen["seed"]
     pin = dict(gen.get("pins", {}).get(_key(node), {}))
-    near = [theme_of_site(n["theme"]) for n in neighbors or []]
+    near = [t for n in neighbors or [] if (t := theme_of_site(n["theme"]))]
     theme = pin.get("theme") or theme_at(seed, node, check_mix(gen.get("mix") or default_mix()), near, gen.get("cluster", 0))
     if theme not in data()["themes"]:
         raise crawl.SiteError(f"pin: no theme {theme!r}. Themes: {', '.join(data()['themes'])}.")
