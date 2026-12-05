@@ -4,7 +4,7 @@
     "dungeon": {
       "style": "rooms",
       "wall": "dungeon/wall/stone_brick",
-      "floor": "dungeon/floor/grey_dirt",
+      "floor": "dungeon/floor/pebble_brown",
       "exit": "dungeon/gateways/stone_stairs_up.png",
       "danger": "low"
     },
@@ -149,6 +149,27 @@
       "floor": "lpc:grass",
       "exit": "dungeon/gateways/stone_stairs_up.png",
       "danger": "low"
+    },
+    "swamp": {
+      "style": "cave",
+      "wall": "dungeon/trees/mangrove",
+      "floor": "dungeon/floor/bog_green",
+      "exit": "dungeon/gateways/stone_stairs_up.png",
+      "danger": "low"
+    },
+    "shore": {
+      "style": "cave",
+      "wall": "dungeon/wall/shoals_wall",
+      "floor": "dungeon/floor/sand",
+      "exit": "dungeon/gateways/stone_stairs_up.png",
+      "danger": "low"
+    },
+    "blight": {
+      "style": "cave",
+      "wall": "dungeon/wall/stone2_dark",
+      "floor": "dungeon/floor/pebble_brown",
+      "exit": "dungeon/gateways/stone_stairs_up.png",
+      "danger": "mid"
     }
   },
   "doors": {

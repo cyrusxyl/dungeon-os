@@ -16,7 +16,7 @@ sys.path.insert(0, str(REPO))
 
 from core import difficulty as diff  # noqa: E402
 from core.files import write_json  # noqa: E402
-from stage import atlas, crawl  # noqa: E402
+from stage import arena, atlas, crawl  # noqa: E402
 from stage.arena import flood  # noqa: E402
 from stage.beat import SLUG_RE  # noqa: E402
 
@@ -67,6 +67,25 @@ def test_tables() -> None:
     check("landmark icons exist in crawl.json", all(i in icons for i in cfg["landmarks"].values()))
     check("tiers use known danger levels", all(t["danger"] in crawl.DANGER for t in cfg["tiers"].values()))
     check("size table", [cfg["sizes"][k]["radius"] for k in ("XS", "S", "M", "L", "XL", "none")] == [1, 2, 3, 5, 8, 4])
+
+
+def test_theme_data() -> None:
+    print("theme data (step 2)")
+    cfg, ar = atlas.data()["themes"], arena.arena_data()
+    sites = [t["site"] for t in cfg.values()]
+    check("every atlas theme has a site theme in crawl.json", all(s in arena.themes() for s in sites))
+    counts = {s: arena.tile_counts(s) for s in sites}
+    check("every site theme has real wall and floor tiles", all(c["walls"] > 0 and c["floors"] > 0 for c in counts.values()), str(counts))
+    check("the new themes have shape odds and a decor family", all(s in ar["shapes"] and s in ar["site_decor"] for s in ("swamp", "shore", "blight")))
+    outdoor = {t["site"] for t in cfg.values() if t.get("outdoor")}
+    check("the outdoor themes have an open shell, the rest a walled one", set(ar["open_themes"]) == outdoor)
+    check("the outdoor themes use forest props", all(ar["site_decor"][s] == "forest" for s in outdoor))
+    check("the new themes have block looks", all(s in ar["blocks"] for s in ("swamp", "shore", "blight")))
+    for name, t in cfg.items():
+        site = atlas.gen_region(atlas.make_spec(gen(seed=2, mix={name: 1}), (1, 1)))
+        img = crawl.render_full(site)
+        colours = len(img.convert("RGB").getcolors(maxcolors=10**6) or [])
+        check(f"the site preview of {name} ({t['site']}) draws floors and walls", img.size == (len(site["grid"][0]) * 32, len(site["grid"]) * 32) and colours > 20, str(colours))
 
 
 def test_determinism() -> None:
@@ -301,6 +320,7 @@ def test_failure_and_reuse() -> None:
 
 def main() -> int:
     test_tables()
+    test_theme_data()
     test_determinism()
     test_reach()
     test_vetoes_and_rules()

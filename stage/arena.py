@@ -459,7 +459,7 @@ def source_of(campaign_dir: Path, stage: dict, spec: dict) -> dict:
     theme, props = spec.get("theme"), []
     if stage.get("explore") and (site := crawl.load(campaign_dir, stage["explore"])):
         theme = theme or site["spec"]["theme"]
-        out = {"kind": "site", "id": stage["explore"], "theme": theme, "look": look_of(theme), "shell": "room", "layout": "pillars"}
+        out = {"kind": "site", "id": stage["explore"], "theme": theme, "look": look_of(theme), "shell": "open" if theme in cfg["open_themes"] else "room", "layout": "pillars"}
         out["decor"] = cfg["site_decor"].get(theme, "dungeon")
         return out
     scene = scenes.load(campaign_dir, stage["scene"]) if stage.get("scene") else None

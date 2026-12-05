@@ -160,7 +160,7 @@ A site is a generated floor plan that the players walk through by themselves. Yo
 uv run dnd-cli site set sunless-citadel name=Sunless_Citadel theme=crypt size=medium danger=low poi=dragon-altar@far poi=goblin-camp@mid:goblin poi=old-well@near:fountain
 ```
 
-- `theme=`: `dungeon` `crypt` `castle` `sewer` `temple` `cave` `tomb` `palace` `mine` `lair` `ice_cave` `volcano` `hive` `crystal` `overgrown` `hell` (dungeons), `house` `tavern` `manor` `tower` (buildings). `size=`: `small` `medium` `large`. `danger=`: `none` `low` `mid` `high` (the chance of a wandering encounter in each new area).
+- `theme=`: `dungeon` `crypt` `castle` `sewer` `temple` `cave` `tomb` `palace` `mine` `lair` `ice_cave` `volcano` `hive` `crystal` `overgrown` `hell` (dungeons), `forest` `swamp` `shore` `blight` (outdoors, no walled shell), `house` `tavern` `manor` `tower` (buildings). `size=`: `small` `medium` `large`. `danger=`: `none` `low` `mid` `high` (the chance of a wandering encounter in each new area).
 - `poi=<id>@<where>[:<icon>]`. `where` is the walking distance from the entrance: `entrance` `near` `mid` `far` `any`. `icon` is an object (`altar` `chest` `stairs-down` `statue` `coffin` `trap` `treasure` ...) or an actor kind (`goblin`, `skeleton`, an actor id): the players see that sprite. List: `uv run dnd-cli site options`.
 - A POI shows only when the players see it. Never put a secret in its id: they read the id as its name.
 - A saved site is final. `site set <id> --change poi=...` adds POIs where the players have not looked yet; it can also change `name=` and `danger=`.
