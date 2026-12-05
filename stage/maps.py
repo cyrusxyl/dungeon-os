@@ -1,6 +1,7 @@
 """Region and city maps: known places, routes, and where the party is.
 
-A map file (`{campaign}/stage/maps/<map-id>.json`) holds places and routes.
+A map file (`{campaign}/stage/maps/<map-id>.json`) holds places and routes. A map made by `dnd-cli map gen`
+also holds a `gen` block (see docs/design/atlas.md): its places are written when the party sees their gate.
 The DM adds them with `dnd-cli map place`; a place it marks hidden stays off
 the players' map until `map reveal`. A map with `"in": "<parent-map>"` is the
 inside of the parent's place with the same id; a site is the inside of the
@@ -10,11 +11,13 @@ scene location ids. See docs/design/dungeon-crawl.md.
 
 from __future__ import annotations
 
+import random
 from pathlib import Path
 
-from stage import crawl
+from stage import atlas, crawl
+from core import difficulty
 from core.ids import ID_RULE
-from dnd_cli.world import route_between, shortest
+from dnd_cli.world import DAY, WorldError, parse_duration, route_between, shortest
 from stage.beat import SLUG_RE, title
 from core.files import read_json, write_json
 
@@ -98,6 +101,10 @@ def place(campaign_dir: Path, map_id: str, place_id: str, tokens: list[str]) -> 
         at = _free_spot(m, m["places"][opts["from"]]["at"], DIRS[opts["dir"]])
     else:
         at = [0, 0]
+    pins = (m.get("gen") or {}).get("pins", {})
+    dropped = [k for k in pins if [2 * int(v) for v in k.split(",")] == at]
+    for k in dropped:
+        del pins[k]
     site = crawl.load(campaign_dir, place_id)
     # A site's place shows its theme (crypt, cave, ...); otherwise guess from the id.
     icon = opts.get("icon") or crawl.guess_icon(site["spec"]["theme"] if site else place_id, lambda _: False)
@@ -114,6 +121,8 @@ def place(campaign_dir: Path, map_id: str, place_id: str, tokens: list[str]) -> 
     if "from" in opts:
         m["routes"].append({"a": opts["from"], "b": place_id, "travel": opts.get("travel", "").replace("_", " ")})
     save(campaign_dir, map_id, m)
+    if dropped:
+        m["_note"] = f"Warning: the pin for node {dropped[0]} is dropped: this place now holds that spot."
     return m
 
 
@@ -214,5 +223,159 @@ def travel_prompt(m: dict, origin: str, dest: str) -> str:
         legs = [(route_between(m, x, y) or {}).get("travel") for x, y in zip(path, path[1:])]
         times = ", ".join(t for t in legs if t)
         way = " → ".join(name(p) for p in path) + (f" ({times})" if times else "")
+    arrive = f"start its site with `@explore {dest}`" if m["places"][dest].get("spec") else f"show the arrival with `@scene {dest}`"
     return (f"[map] The party travels from {name(origin)} to {name(dest)}: {way}. "
-            f"Run the journey (encounter checks on the way), then show the arrival with `@scene {dest}`.")
+            f"Run the journey (encounter checks on the way), then {arrive}.")
+
+
+# -- generated maps (see docs/design/atlas.md) -----------------------------
+
+
+def spec_of(found: dict[str, dict], place_id: str) -> dict | None:
+    """The spec that a generated place carries; its site is made from it on first entry."""
+    map_id = find_place(found, place_id)
+    return found[map_id]["places"][place_id].get("spec") if map_id else None
+
+
+def _mix(text: str) -> dict[str, float]:
+    try:
+        return atlas.check_mix({k: float(v) for k, _, v in (part.partition(":") for part in text.split(",") if part)})
+    except (ValueError, crawl.SiteError) as e:
+        raise MapError(f"mix={text}: write mix=<theme>:<weight>,... for example mix=forest:4,shore:2. {e}") from e
+
+
+def _pin(g: dict, m: dict, difficulty_name: str, value: str) -> tuple[str, dict | None]:
+    """`<cx>,<cy>:key=value,...` as (node key, pin). An empty list of keys clears the pin."""
+    where, _, rest = value.partition(":")
+    try:
+        cx, cy = (int(v) for v in where.split(","))
+    except ValueError as e:
+        raise MapError(f"pin={value}: write pin=<cx>,<cy>:name=...,theme=... for example pin=2,n1:theme=forge.") from e
+    key = f"{cx},{cy}"
+    if not atlas.in_bounds((cx, cy), g["radius"]):
+        raise MapError(f"pin={value}: the node {key} is outside the radius {g['radius']}.")
+    if any(p["at"] == [2 * cx, 2 * cy] for p in m["places"].values()):
+        raise MapError(f"pin={value}: a place already holds that spot. A place wins over a pin.")
+    pin = {}
+    for part in filter(None, rest.split(",")):
+        k, eq, v = part.partition("=")
+        if not eq:
+            raise MapError(f"pin={value}: {part!r} is not key=value.")
+        pin[k] = v.replace("_", " ").strip() if k == "name" else v
+    if pin:
+        node = (cx, cy)
+        theme = pin.get("theme") or atlas.theme_at(g["seed"], node, g["mix"] or atlas.default_mix())
+        try:
+            atlas.check_pin(theme, atlas.tier_of(node, g["tier_cap"], difficulty_name)[1], pin)
+        except crawl.SiteError as e:
+            raise MapError(str(e)) from e
+    return key, pin or None
+
+
+def gen(campaign_dir: Path, map_id: str, tokens: list[str]) -> dict:
+    """Set up (or change) the generator of a map, and write its start place. Never rewrites a revealed node.
+
+    Keys: size=XS..XL, radius=, tier_cap=, seed=, mix=<theme>:<weight>,..., travel=<duration>, pin=<cx>,<cy>:key=value,...
+    """
+    _check_id(map_id, "map id")
+    m = load(campaign_dir, map_id) or {"name": title(map_id), "places": {}, "routes": []}
+    g = m.get("gen") or {"seed": random.randrange(1, 10**6), "mix": {}, "pins": {}, "travel": atlas.data()["travel"], **atlas.limits(campaign_dir)}
+    level, pins = difficulty.for_campaign(campaign_dir), []
+    for token in sorted(tokens, key=lambda t: not t.startswith("size=")):  # size first: radius= and tier_cap= win over it
+        key, eq, value = token.partition("=")
+        if not eq or key not in ("size", "radius", "tier_cap", "seed", "mix", "travel", "pin"):
+            raise MapError(f"{token!r}: use size=, radius=, tier_cap=, seed=, mix=, travel=, pin=.")
+        if key == "size":
+            if value.upper() not in atlas.data()["sizes"] or value.lower() == "none":
+                raise MapError("size= is XS, S, M, L or XL.")
+            g.update(atlas.data()["sizes"][value.upper()])
+        elif key in ("radius", "tier_cap", "seed"):
+            if not value.isdigit() or (key == "tier_cap" and not 1 <= int(value) <= 4):
+                raise MapError(f"{key}= is a whole number" + (" from 1 to 4 (0 for radius means no bound)." if key == "tier_cap" else "."))
+            g[key] = int(value)
+        elif key == "mix":
+            g["mix"] = _mix(value)
+        elif key == "travel":
+            try:
+                minutes = parse_duration(value.replace("_", " "))
+            except WorldError as e:
+                raise MapError(f"travel={value}: {e}") from e
+            if minutes >= DAY:
+                raise MapError(f"travel={value}: a step between two regions takes less than one day.")
+            g["travel"] = value.replace("_", " ")
+        else:
+            pins.append(value)
+    m["gen"] = g
+    for value in pins:
+        key, pin = _pin(g, m, level, value)
+        if pin:
+            g["pins"][key] = pin
+        else:
+            g["pins"].pop(key, None)
+    origin = next((pid for pid, p in m["places"].items() if p["at"] == [0, 0]), None)
+    if origin is None:
+        _reveal_node(m, map_id, (0, 0), None, level)
+    elif "spec" not in m["places"][origin]:  # a story place has no gates: its four neighbours show now
+        for dx, dy in atlas.DIRS.values():
+            _reveal_node(m, map_id, (dx, dy), origin, level)
+    save(campaign_dir, map_id, m)
+    return m
+
+
+def _reveal_node(m: dict, map_id: str, node: atlas.Node, via: str | None, level: str) -> str | None:
+    """Write the place of a node, with its route from `via`. Returns its id; None when out of bounds or the spot holds a story place."""
+    g = m["gen"]
+    at = [2 * node[0], 2 * node[1]]
+    held = next((pid for pid, p in m["places"].items() if p["at"] == at), None)
+    if held is None and not atlas.in_bounds(node, g["radius"]):
+        return None
+    if held is None:
+        around = [p["spec"]["atlas"] for p in m["places"].values()
+                  if p.get("spec") and abs(p["at"][0] - at[0]) + abs(p["at"][1] - at[1]) == 2 and (p["at"][0] == at[0] or p["at"][1] == at[1])]
+        try:
+            spec = atlas.make_spec(g, node, level, around)
+        except crawl.SiteError:  # a pin that the theme vetoes since (the mix changed): the node rolls without it
+            spec = atlas.make_spec({**g, "pins": {}}, node, level, around)
+        held = atlas.place_id(map_id, node)
+        m["places"][held] = {"name": spec.get("name") or title(held), "icon": crawl.guess_icon(spec["theme"], lambda _: False),
+                             "at": at, "known": True, "visited": False, "spec": spec}
+        g["pins"].pop(f"{node[0]},{node[1]}", None)
+    elif "spec" not in m["places"][held]:
+        return None
+    if via and via != held and route_between(m, via, held) is None:
+        m["routes"].append({"a": via, "b": held, "travel": g["travel"]})
+    return held
+
+
+def reveal_gates(campaign_dir: Path, site_id: str, site: dict) -> str | None:
+    """Write the places behind the gates that the party sees. Returns the map id when it changed."""
+    found = all_maps(campaign_dir)
+    map_id = find_place(found, site_id)
+    a = site["spec"].get("atlas")
+    if not a or not map_id or "gen" not in found[map_id]:
+        return None
+    m, level, changed = found[map_id], difficulty.for_campaign(campaign_dir), False
+    for gate in site.get("gates", []):
+        if site["seen"][gate["y"]][gate["x"]] == "1":
+            dx, dy = atlas.DIRS[gate["dir"]]
+            before = len(m["places"]) + len(m["routes"])
+            _reveal_node(m, map_id, (a["node"][0] + dx, a["node"][1] + dy), site_id, level)
+            changed = changed or len(m["places"]) + len(m["routes"]) != before
+    if changed:
+        save(campaign_dir, map_id, m)
+    return map_id if changed else None
+
+
+def seen_gates(found: dict[str, dict], site_id: str, site: dict) -> list[dict]:
+    """The gates the party has seen, each with the place behind it. Never an unseen gate."""
+    a, map_id = site["spec"].get("atlas"), find_place(found, site_id)
+    if not a or not map_id:
+        return []
+    places, out = found[map_id]["places"], []
+    for gate in site.get("gates", []):
+        dx, dy = atlas.DIRS[gate["dir"]]
+        at = [2 * (a["node"][0] + dx), 2 * (a["node"][1] + dy)]
+        to = next((pid for pid, p in places.items() if p["at"] == at and p["known"]), None)
+        if to and site["seen"][gate["y"]][gate["x"]] == "1":
+            out.append({**gate, "to": to})
+    return out

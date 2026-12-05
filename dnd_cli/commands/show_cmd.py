@@ -112,15 +112,19 @@ def _beat(campaign_dir: Path, file: str | None) -> int:
     for e in events:
         if e["type"] == "explore":
             site = crawl.load(campaign_dir, e["site"])
-            if site is None:
-                missing_sites.add(e["site"])
-                continue
             try:
+                if site is None and (spec := maps.spec_of(maps.all_maps(campaign_dir), e["site"])):
+                    site = crawl.generate(spec, [])  # a generated place: its site is made on first entry
+                if site is None:
+                    missing_sites.add(e["site"])
+                    continue
                 crawl.arrive(site, e.get("at"))
             except crawl.SiteError as err:
                 print(f"Error: @explore {e['site']} {e.get('at')}: {err}", file=sys.stderr)
                 return 1
             crawl.save(campaign_dir, e["site"], site)
+            if changed := maps.reveal_gates(campaign_dir, e["site"], site):
+                notify_stage(campaign_dir, {"type": "map_updated", "map": changed})
 
     # A roll request carries what the roll window shows before the roll (title, tiles).
     for e in events:
