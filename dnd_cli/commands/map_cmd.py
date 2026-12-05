@@ -14,7 +14,7 @@ def _summary(map_id: str, m: dict) -> str:
     lines = [f"{map_id}: {m['name']}" + (f" (inside {m['in']})" if m.get("in") else "")]
     if g := m.get("gen"):
         mix = ", ".join(f"{k}:{v:g}" for k, v in g["mix"].items()) or "default"
-        lines.append(f"  gen: seed {g['seed']}, radius {g['radius']}, tier cap {g['tier_cap']}, travel {g['travel']}, mix {mix}"
+        lines.append(f"  gen: seed {g['seed']}, radius {g['radius']}, tier cap {g['tier_cap']}, travel {g['travel']}, mix {mix}" + (f", cluster {g['cluster']:g}" if g.get("cluster") else "")
                      + "".join(f"\n  pin {k}: {pin}" for k, pin in g["pins"].items()))
     for pid, p in m["places"].items():
         state = "visited" if p["visited"] else "known" if p["known"] else "hidden"
@@ -87,7 +87,7 @@ def execute_options() -> int:
     print("  in= is the id of the parent map. That map must already hold a place with the same id as this map.")
     print("  Example: map place the-grove old-oak from=gate dir=n   (map the-grove is the place the-grove on map region)")
     print("       uv run dnd-cli map gen <map-id> [size=XS|S|M|L|XL] [radius=<n>] [tier_cap=<1-4>] [seed=<n>] "
-          "[mix=forest:4,mine:2] [travel=<4_hours>] [pin=<cx>,<cy>:name=<Name>,theme=<theme>,layout=...]")
+          "[mix=forest:4,mine:2] [cluster=<0-10>] [travel=<4_hours>] [pin=<cx>,<cy>:name=<Name>,theme=<theme>,layout=...]")
     print("  Regions are made as the party sees their gates. The size comes from the campaign unless you give size=. A pin fixes a node before it shows.")
     print("       uv run dnd-cli map route <map-id> <place-a> <place-b> [travel=<3_days>]")
     print("       uv run dnd-cli map reveal <map-id> <place-id>")

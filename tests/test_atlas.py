@@ -224,6 +224,33 @@ def test_shares() -> None:
     check("a bad mix raises", raises(lambda: atlas.check_mix({"moon": 1})) and raises(lambda: atlas.check_mix({"forest": 0})) and raises(lambda: atlas.check_mix({"forest": -1})))
 
 
+def test_mix_and_cluster() -> None:
+    print("region mix (step 4)")
+    nodes = [(x, y) for x in range(-22, 23) for y in range(-22, 23)]  # 2,025 nodes
+    for label, mix in (("the default mix", atlas.default_mix()), ("a 5:3:1:1 mix", {"forest": 5, "mine": 3, "crypt": 1, "temple": 1})):
+        counts = Counter(atlas.theme_at(17, n, mix) for n in nodes)
+        want = {t: 100 * w / sum(mix.values()) for t, w in mix.items()}
+        check(f"{label} holds over {len(nodes)} nodes within 3 points", set(counts) <= set(mix) and all(abs(100 * counts[t] / len(nodes) - want[t]) <= 3 for t in mix),
+              str({t: round(100 * counts[t] / len(nodes), 1) for t in mix}))
+    check("a theme with weight 0 never shows", "temple" not in {atlas.theme_at(s, (s, 1), {"temple": 0, "mine": 1}) for s in range(200)})
+    check("cluster 0 is the plain draw", all(atlas.theme_at(3, n, atlas.default_mix(), ["mine", "mine"], 0) == atlas.theme_at(3, n, atlas.default_mix()) for n in nodes[:300]))
+
+    def world(cluster: float) -> tuple[float, Counter]:
+        """Reveal radius 14 from the origin outwards; the share of adjacent pairs with one theme, and the theme counts."""
+        g = gen(seed=5, radius=0)
+        g["cluster"] = cluster
+        specs: dict = {}
+        for n in sorted((n for n in nodes if atlas.in_bounds(n, 14)), key=lambda n: (abs(n[0]) + abs(n[1]), n)):
+            around = [specs[m] for m in ((n[0] + 1, n[1]), (n[0] - 1, n[1]), (n[0], n[1] + 1), (n[0], n[1] - 1)) if m in specs]
+            specs[n] = atlas.make_spec(g, n, neighbors=around)
+        same = [specs[n]["theme"] == specs[m]["theme"] for n in specs for m in ((n[0] + 1, n[1]), (n[0], n[1] + 1)) if m in specs]
+        return sum(same) / len(same), Counter(s["theme"] for s in specs.values())
+    off, _ = world(0)
+    on, counts = world(4)
+    check("the bias makes regions of one theme touch more often", on > off + 0.1, f"{off:.2f} -> {on:.2f}")
+    check("with the bias on, every theme still shows", len(counts) >= 12, str(len(counts)))
+
+
 def test_tier() -> None:
     print("tier, danger, loot")
     check("tier of the origin and the first ring", atlas.tier_of((0, 0), 4) == (1, 1) and atlas.tier_of((1, 0), 4) == (1, 1))
@@ -326,6 +353,7 @@ def main() -> int:
     test_vetoes_and_rules()
     test_pins()
     test_shares()
+    test_mix_and_cluster()
     test_tier()
     test_world()
     test_gates_and_ids()

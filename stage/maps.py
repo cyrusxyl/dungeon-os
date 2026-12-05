@@ -275,7 +275,7 @@ def _pin(g: dict, m: dict, difficulty_name: str, value: str) -> tuple[str, dict 
 def gen(campaign_dir: Path, map_id: str, tokens: list[str]) -> dict:
     """Set up (or change) the generator of a map, and write its start place. Never rewrites a revealed node.
 
-    Keys: size=XS..XL, radius=, tier_cap=, seed=, mix=<theme>:<weight>,..., travel=<duration>, pin=<cx>,<cy>:key=value,...
+    Keys: size=XS..XL, radius=, tier_cap=, seed=, mix=<theme>:<weight>,..., cluster=<0 to 10>, travel=<duration>, pin=<cx>,<cy>:key=value,...
     """
     _check_id(map_id, "map id")
     m = load(campaign_dir, map_id) or {"name": title(map_id), "places": {}, "routes": []}
@@ -283,8 +283,8 @@ def gen(campaign_dir: Path, map_id: str, tokens: list[str]) -> dict:
     level, pins = difficulty.for_campaign(campaign_dir), []
     for token in sorted(tokens, key=lambda t: not t.startswith("size=")):  # size first: radius= and tier_cap= win over it
         key, eq, value = token.partition("=")
-        if not eq or key not in ("size", "radius", "tier_cap", "seed", "mix", "travel", "pin"):
-            raise MapError(f"{token!r}: use size=, radius=, tier_cap=, seed=, mix=, travel=, pin=.")
+        if not eq or key not in ("size", "radius", "tier_cap", "seed", "mix", "cluster", "travel", "pin"):
+            raise MapError(f"{token!r}: use size=, radius=, tier_cap=, seed=, mix=, cluster=, travel=, pin=.")
         if key == "size":
             if value.upper() not in atlas.data()["sizes"] or value.lower() == "none":
                 raise MapError("size= is XS, S, M, L or XL.")
@@ -295,6 +295,13 @@ def gen(campaign_dir: Path, map_id: str, tokens: list[str]) -> dict:
             g[key] = int(value)
         elif key == "mix":
             g["mix"] = _mix(value)
+        elif key == "cluster":
+            try:
+                g["cluster"] = float(value)
+            except ValueError:
+                g["cluster"] = -1
+            if not 0 <= g["cluster"] <= 10:
+                raise MapError("cluster= is a number from 0 (off, the default) to 10: how strongly a region takes the theme of its neighbours.")
         elif key == "travel":
             try:
                 minutes = parse_duration(value.replace("_", " "))
@@ -330,7 +337,7 @@ def _reveal_node(m: dict, map_id: str, node: atlas.Node, via: str | None, level:
     if held is None and not atlas.in_bounds(node, g["radius"]):
         return None
     if held is None:
-        around = [p["spec"]["atlas"] for p in m["places"].values()
+        around = [p["spec"] for p in m["places"].values()
                   if p.get("spec") and abs(p["at"][0] - at[0]) + abs(p["at"][1] - at[1]) == 2 and (p["at"][0] == at[0] or p["at"][1] == at[1])]
         try:
             spec = atlas.make_spec(g, node, level, around)
