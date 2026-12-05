@@ -15,9 +15,11 @@ export interface GameplayPrefs {
   tiles: boolean
   /** Show the 8-direction walking pad on the board of a fight. */
   pad: boolean
+  /** Draw the floor and walls of a room with WebGL (a second look). Off: the pixel tiles. */
+  gl: boolean
 }
 
-const DEFAULT_PREFS: GameplayPrefs = { dice: 'tray', throw: 'auto', speed: 'normal', hold: 'normal', tiles: true, pad: true }
+const DEFAULT_PREFS: GameplayPrefs = { dice: 'tray', throw: 'auto', speed: 'normal', hold: 'normal', tiles: true, pad: true, gl: false }
 
 const CHOICES: { [K in keyof GameplayPrefs]: readonly GameplayPrefs[K][] } = {
   dice: ['tray', 'text', 'off'],
@@ -26,6 +28,7 @@ const CHOICES: { [K in keyof GameplayPrefs]: readonly GameplayPrefs[K][] } = {
   hold: ['short', 'normal', 'long', 'click'],
   tiles: [true, false],
   pad: [true, false],
+  gl: [true, false],
 }
 
 const KEY = 'dungeon-gameplay'

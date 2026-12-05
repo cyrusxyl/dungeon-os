@@ -250,6 +250,49 @@ async def theme_gallery(page: Page, c: Path, arena_id: str) -> None:
     await page.eval("document.getElementById('theme-shot')?.remove()")
 
 
+async def mean_colour(page: Page) -> list[int]:
+    """The mean colour of the board canvas where it is drawn and not black: a theme with a look has its own mean."""
+    js = """(() => { const cv = document.querySelector('canvas[aria-label^="The board"]'); const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+      let r = 0, g = 0, b = 0, n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 0 && d[i] + d[i + 1] + d[i + 2] > 60) { r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
+      return JSON.stringify(n ? [Math.round(r / n), Math.round(g / n), Math.round(b / n)] : [0, 0, 0]); })()"""
+    return json.loads(await page.eval(js))
+
+
+async def gl_base(page: Page, c: Path, arena_id: str) -> None:
+    """The GL base layer (preference `gl`): every atlas theme draws its own floor and walls; with WebGL2 missing the 2D tiles stay."""
+    a = arena.load(c, arena_id)
+    a["spec"]["light"] = "lit"
+    arena.save(c, arena_id, a)
+    board.refresh_sight(c, tracker.load_state(c), a)
+    arena.save(c, arena_id, a)
+    plain = await mean_colour(page)
+    await page.eval("localStorage.setItem('dungeon-gameplay', JSON.stringify({ gl: true }))")
+    await page.call("Page.reload")
+    await asyncio.sleep(3.5)
+    means: dict[str, list[int]] = {}
+    for name, t in atlas.data()["themes"].items():
+        a = arena.load(c, arena_id)
+        a["spec"]["theme"] = t["site"]
+        arena.save(c, arena_id, a)
+        beat.append(c, [{"type": "arena_updated", "arena": arena_id}])
+        await asyncio.sleep(1.2)
+        means[t["site"]] = await mean_colour(page)
+        await page.shot(f"arena-gl-{name}")
+        check(f"the GL base draws the {name} room ({t['site']})", sum(means[t["site"]]) > 60 and means[t["site"]] != plain, f"{means[t['site']]} (2D {plain})")
+    check("a forest is greener than a crypt, and a volcano redder than an ice cave", means["forest"][1] > means["forest"][2] and means["crypt"][2] > means["crypt"][1] and means["volcano"][0] > means["volcano"][2] and means["ice_cave"][2] > means["ice_cave"][0], str({k: means[k] for k in ("forest", "crypt", "volcano", "ice_cave")}))
+    check("the board keeps its isometric size", await page.eval("document.querySelector('canvas[aria-label^=\"The board\"]').width") == iso_size(arena.load(c, arena_id))[0] * 2)
+    # No WebGL2: the page draws the pixel tiles and says nothing is wrong.
+    script = await page.call("Page.addScriptToEvaluateOnNewDocument", source="const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (k, ...r) { return k === 'webgl2' ? null : get.call(this, k, ...r) }")
+    await page.call("Page.reload")
+    await asyncio.sleep(3.5)
+    fallback = await mean_colour(page)
+    check("without WebGL2 the room still draws, with the 2D tiles", sum(fallback) > 60, str(fallback))
+    await page.call("Page.removeScriptToEvaluateOnNewDocument", identifier=script["identifier"])
+    await page.eval("localStorage.removeItem('dungeon-gameplay')")
+    await page.call("Page.reload")
+    await asyncio.sleep(3)
+
+
 async def phone_checks(page: Page, c: Path, arena_id: str) -> None:
     """A room in the isometric view is wider than a phone: the board shrinks to 3/4 at most, then scrolls inside its own box (the page never scrolls sideways)."""
     await page.call("Emulation.setDeviceMetricsOverride", width=360, height=740, deviceScaleFactor=2, mobile=True)
@@ -290,7 +333,7 @@ def main() -> int:
     threading.Thread(target=server.run, daemon=True).start()
     chrome = subprocess.Popen(
         ["google-chrome", "--headless=new", f"--remote-debugging-port={debug}", "--no-sandbox", "--window-size=1500,950", "--hide-scrollbars",
-         f"--user-data-dir={tmp / 'chrome'}", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+         "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", f"--user-data-dir={tmp / 'chrome'}", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         time.sleep(1.5)
         tabs = None
@@ -319,6 +362,7 @@ def main() -> int:
                 await aim_checks(page, c, arena_id)
                 await dark_room(page, c, arena_id)
                 await theme_gallery(page, c, arena_id)
+                await gl_base(page, c, arena_id)
                 await phone_checks(page, c, arena_id)
         asyncio.run(run())
     finally:

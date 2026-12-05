@@ -8,6 +8,7 @@ import { holdUnits, type Ability, type ArenaUnit, type ArenaView as View, type C
 import { useHand, useSkin } from '@/lib/hand'
 import { onRollDone, useHeld, useRolling } from '@/lib/rolling'
 import { buildBase, byDepth, diamond, facing, frameAt, geometry, groundCentre, pick as pickCell, roomCentre, S, unitDepth, type Base, type Facing, type Geometry, type Style } from '@/lib/iso'
+import { buildBaseGL } from '@/lib/glBase'
 import { type PropsInfo, usePropsInfo } from '@/lib/propAtlas'
 import { setDock } from '@/lib/dock'
 import { reducedMotion, usePrefs } from '@/lib/prefs'
@@ -31,16 +32,21 @@ const inside = (view: View, x: number, y: number) => x >= 0 && y >= 0 && x < vie
 const seenNow = (view: View, x: number, y: number) => !view.visible || view.visible[y]?.[x] === '1'
 
 /** The part of the room that does not move: floor and back walls. It is rebuilt only when the room or the fog changes. */
-function baseFor(prev: { sig: string; base: Base } | null, view: View, g: Geometry, image: ImageLoader, props: PropsInfo | undefined, atlas: HTMLImageElement | undefined): { sig: string; base: Base } {
+function baseFor(prev: { sig: string; base: Base } | null, view: View, g: Geometry, image: ImageLoader, props: PropsInfo | undefined, atlas: HTMLImageElement | undefined, gl: boolean): { sig: string; base: Base } {
   const scene = view.room
   const tiles = image(scene ? `/asset/arena/${view.id}/room.png` : `/asset/arena/${view.id}.png`)
   const hazard = image(`/asset/icon/${view.hazard}.png`)
-  const sig = [view.id, view.grid.join('|'), view.visible?.join('|') ?? '', tiles ? 1 : 0, hazard ? 1 : 0, scene && props && atlas ? 1 : 0].join('#')
+  const sig = [view.id, view.theme ?? '', view.grid.join('|'), view.visible?.join('|') ?? '', tiles ? 1 : 0, hazard ? 1 : 0, scene && props && atlas ? 1 : 0, gl ? 1 : 0].join('#')
   if (prev?.sig === sig) return prev
   const tex = (col: number, row: number) => (tiles ? { img: tiles, sx: col * T, sy: row * T } : undefined)
   const extra: Partial<Style> = {
     floorOver: (_x, _y, c) => (c === 'd' ? tex(1, 2) : c === '~' && hazard ? { img: hazard, sx: 0, sy: 0 } : undefined),
     dim: view.visible ? (x, y) => view.grid[y][x] !== ' ' && view.visible![y][x] === '0' : undefined,
+  }
+  if (gl && !scene) {
+    const dim = extra.dim
+    const base = buildBaseGL(g, view.grid, { theme: view.theme, hazard: view.hazard, dim, coarse: window.matchMedia('(pointer: coarse)').matches })
+    if (base) return { sig, base }
   }
   if (scene) return { sig, base: sceneBase(scene, view.grid, g, sceneStyle(scene, tiles, extra), props, atlas) }
   const style: Style = {
@@ -382,7 +388,7 @@ export function ArenaView({ state, arenaId, actingAs, mine, status, onEnd }: { s
         if (l && !moving.has(l.id)) moving.set(l.id, l.at)
       }
       const shown = moving.size ? { ...view, units: view.units.map((u) => (moving.has(u.id) ? { ...u, x: moving.get(u.id)![0], y: moving.get(u.id)![1] } : u)) } : view
-      base.current = baseFor(base.current, view, g, image, props, atlas)
+      base.current = baseFor(base.current, view, g, image, props, atlas, prefs.gl)
       draw(ctx, shown, g, base.current.base, hover, focus, image, aimed ? aim : null, props, atlas, seen.current)
       for (const b of blows.current) drawBlow(ctx, g, view, b, now)
       // The camera follows the creature whose turn it is while it walks.
@@ -396,7 +402,7 @@ export function ArenaView({ state, arenaId, actingAs, mine, status, onEnd }: { s
     }
     paint(performance.now())
     return () => cancelAnimationFrame(frame.current)
-  }, [view, hover, focus, blowTick, image, tick, aim, aimed, props, atlas, scale]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [view, hover, focus, blowTick, image, tick, aim, aimed, props, atlas, scale, prefs.gl]) // eslint-disable-line react-hooks/exhaustive-deps
   // The board may be bigger than the screen: bring the creature whose turn it is into the middle.
   const turnKey = `${view?.id}:${view?.current}:${view?.round}`
   useEffect(() => {

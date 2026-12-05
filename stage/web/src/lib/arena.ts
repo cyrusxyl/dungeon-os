@@ -35,6 +35,8 @@ export interface ArenaView {
   visible: string[] | null
   light: 'lit' | 'dim' | 'dark'
   hazard: 'lava' | 'water'
+  /** The site theme (`crypt`, `swamp`, ...): it picks the look of the GL base. Null for an older arena. */
+  theme?: string | null
   tiles: { walls: number; floors: number; pattern: boolean }
   props: { id: string; kind: string; x: number; y: number }[]
   items: { id: string; name: string; x: number; y: number; dropped?: boolean }[]

@@ -136,6 +136,10 @@ function GameplaySettings() {
         <input type="checkbox" checked={prefs.tiles} onChange={(e) => setPrefs({ tiles: e.target.checked })} className="accent-[var(--gold)]" />
         Show what adds to the roll
       </label>
+      <label className="flex items-center gap-3 text-lg">
+        <input type="checkbox" checked={prefs.gl} onChange={(e) => setPrefs({ gl: e.target.checked })} className="accent-[var(--gold)]" />
+        Draw rooms with WebGL (floor and walls; the pixel tiles stay the fallback)
+      </label>
     </>
   )
 }
